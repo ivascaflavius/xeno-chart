@@ -7,6 +7,7 @@ import {
   WORMHOLE_SNAP_SEARCH_RADIUS,
   HAZARD_TYPES,
   HAZARD_CHANCE_EACH,
+  ORIGIN_DISTANCE_CELLS,
 } from '../data/constants.js';
 import { generateStar } from './stars.js';
 import { generatePlanets } from './planets.js';
@@ -36,9 +37,27 @@ export function getStartSystemId(baseSeedInt) {
   return systemIdFromCell(gx, gy);
 }
 
+const originCache = new Map();
+
+/** The system where life began — one per galaxy, a fixed distance from the start in a seeded direction. */
+export function getOriginSystemId(baseSeedInt) {
+  if (originCache.has(baseSeedInt)) return originCache.get(baseSeedInt);
+  const rng = rngFor(baseSeedInt, 'origin');
+  const start = cellFromSystemId(getStartSystemId(baseSeedInt));
+  const angle = rng.float() * Math.PI * 2;
+  const dist = ORIGIN_DISTANCE_CELLS[0] + rng.float() * (ORIGIN_DISTANCE_CELLS[1] - ORIGIN_DISTANCE_CELLS[0]);
+  const id = systemIdFromCell(
+    start.gx + Math.round(Math.cos(angle) * dist),
+    start.gy + Math.round(Math.sin(angle) * dist),
+  );
+  originCache.set(baseSeedInt, id);
+  return id;
+}
+
 function cellHasSystem(baseSeedInt, gx, gy, startSystemId) {
   const systemId = systemIdFromCell(gx, gy);
   if (systemId === startSystemId) return true; // guaranteed safe harbor, always present
+  if (systemId === getOriginSystemId(baseSeedInt)) return true;
   const rng = rngFor(baseSeedInt, 'density', gx, gy);
   return rng.chance(SYSTEM_DENSITY);
 }
@@ -169,7 +188,9 @@ function computeBucketWormholePair(baseSeedInt, bx, by) {
 
   const ax = minGx + rng.int(0, WORMHOLE_BUCKET_CELLS - 1);
   const ay = minGy + rng.int(0, WORMHOLE_BUCKET_CELLS - 1);
-  const cx = minGx + rng.int(0, WORMHOLE_BUCKET_CELLS - 1);
+  // The far end always sits half a bucket away, so the shortcut is worth taking.
+  const half = WORMHOLE_BUCKET_CELLS / 2;
+  const cx = minGx + ((ax - minGx + half) % WORMHOLE_BUCKET_CELLS);
   const cy = minGy + rng.int(0, WORMHOLE_BUCKET_CELLS - 1);
 
   const sysA = findNearestExistingSystem(baseSeedInt, startSystemId, ax, ay, WORMHOLE_SNAP_SEARCH_RADIUS, bounds);
@@ -201,8 +222,20 @@ function rollHazard(baseSeedInt, systemId, isStartSystem) {
   return null;
 }
 
-/** Full lazy generation of one system's contents (star + planets + life + hazard + wormhole). */
+const systemCache = new Map();
+const SYSTEM_CACHE_MAX = 4000;
+
+/** Full lazy generation of one system's contents (star + planets + life + hazard + wormhole). Pure, so memoized. */
 export function getSystem(baseSeedInt, systemId) {
+  const key = `${baseSeedInt}|${systemId}`;
+  if (systemCache.has(key)) return systemCache.get(key);
+  if (systemCache.size > SYSTEM_CACHE_MAX) systemCache.clear();
+  const sys = buildSystem(baseSeedInt, systemId);
+  systemCache.set(key, sys);
+  return sys;
+}
+
+function buildSystem(baseSeedInt, systemId) {
   const { gx, gy } = cellFromSystemId(systemId);
   const startSystemId = getStartSystemId(baseSeedInt);
   const isStartSystem = systemId === startSystemId;
@@ -211,11 +244,12 @@ export function getSystem(baseSeedInt, systemId) {
   }
   const pos = getSystemPosition(baseSeedInt, gx, gy);
   const name = generateSystemName(baseSeedInt, systemId);
-  const star = generateStar(baseSeedInt, systemId, isStartSystem);
-  const planets = generatePlanets(baseSeedInt, systemId, star, isStartSystem);
-  const hazard = rollHazard(baseSeedInt, systemId, isStartSystem);
+  const isOrigin = systemId === getOriginSystemId(baseSeedInt);
+  const star = generateStar(baseSeedInt, systemId, isStartSystem || isOrigin);
+  const planets = generatePlanets(baseSeedInt, systemId, star, isStartSystem, isOrigin);
+  const hazard = rollHazard(baseSeedInt, systemId, isStartSystem || isOrigin);
   const wormholeTo = getWormholeDestination(baseSeedInt, systemId);
   return {
-    id: systemId, gx, gy, pos, name, isStartSystem, star, planets, hazard, wormholeTo,
+    id: systemId, gx, gy, pos, name, isStartSystem, isOrigin, star, planets, hazard, wormholeTo,
   };
 }

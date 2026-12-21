@@ -10,6 +10,7 @@ import {
   DISTRESS_BEACON_FUEL_AMOUNT,
 } from '../data/constants.js';
 import { getAmount, addAmount, updateLifeSupport } from './resources.js';
+import { hasUpgrade } from './upgrades.js';
 import { runModules } from './modules.js';
 import { scanRangeMultiplier, jumpFuelMultiplier } from './hazards.js';
 import { getSystem, getSystemsInRadius, distanceLy } from '../procgen/galaxy.js';
@@ -31,26 +32,29 @@ export function jumpCostMultiplier(save) {
  */
 export function effectiveSensorRange(save, currentHazard) {
   const base = save.sensorRange * Math.pow(RELAXED_PENALTY.sensorRangeMultiplier, save.degradedLevel || 0);
-  return base * scanRangeMultiplier(currentHazard) * shipClassFor(save).sensorRangeMultiplier;
+  return base * scanRangeMultiplier(save, currentHazard) * (hasUpgrade(save, 'long-eyes') ? 1.3 : 1) * shipClassFor(save).sensorRangeMultiplier;
+}
+
+function jumpLifeSupport(save) {
+  const saved = hasUpgrade(save, 'slow-breath') ? 1 : 0;
+  return { oxygen: JUMP_OXYGEN_DRAW - saved, food: JUMP_FOOD_DRAW - saved };
 }
 
 /** Simple linear-with-minimum jump cost formula (§5), plus an asteroid-field surcharge (§10) if the destination has one. */
 export function computeJumpCost(save, distanceLy, targetHazard) {
-  const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(targetHazard);
+  const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
   return {
     fuel: (BASE_JUMP_FUEL_COST + distanceLy * FUEL_COST_PER_LY) * mult,
-    oxygen: JUMP_OXYGEN_DRAW,
-    food: JUMP_FOOD_DRAW,
+    ...jumpLifeSupport(save),
   };
 }
 
 /** Wormhole jumps use a flat cost regardless of real-space distance (§2, §3), still subject to the same modifiers. */
 export function computeWormholeJumpCost(save, targetHazard) {
-  const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(targetHazard);
+  const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
   return {
-    fuel: WORMHOLE_FLAT_FUEL_COST * mult,
-    oxygen: JUMP_OXYGEN_DRAW,
-    food: JUMP_FOOD_DRAW,
+    fuel: hasUpgrade(save, 'throat-anchor') ? 0 : WORMHOLE_FLAT_FUEL_COST * mult,
+    ...jumpLifeSupport(save),
   };
 }
 
@@ -64,6 +68,14 @@ export function maxJumpRangeLy(save) {
   const fuel = getAmount(save, 'fuel');
   const distance = (fuel / mult - BASE_JUMP_FUEL_COST) / FUEL_COST_PER_LY;
   return Math.max(0, distance);
+}
+
+/** A wormhole shows once its system was scanned at least well, or by survey with the throat anchor. */
+export function wormholeKnown(save, sys) {
+  if (!sys.wormholeTo) return false;
+  if (hasUpgrade(save, 'throat-anchor') && save.discoveries[sys.id]) return true;
+  const q = save.scanQuality[sys.id];
+  return q === 'good' || q === 'clean' || save.stats.systemsVisited.includes(sys.wormholeTo);
 }
 
 /**
@@ -83,7 +95,7 @@ function candidateJumpFuelCosts(save, baseSeedInt) {
   ids.delete(currentSys.id);
 
   const costs = [];
-  if (currentSys.wormholeTo) {
+  if (currentSys.wormholeTo && wormholeKnown(save, currentSys)) {
     const target = getSystem(baseSeedInt, currentSys.wormholeTo);
     costs.push(computeWormholeJumpCost(save, target.hazard).fuel);
   }
@@ -124,6 +136,9 @@ export function performJump(save, cost, distanceLy, targetSystemId, baseSeedInt)
   if (!save.stats.systemsVisited.includes(targetSystemId)) {
     save.stats.systemsVisited.push(targetSystemId);
   }
+
+  const star = getSystem(baseSeedInt, targetSystemId).star;
+  if (hasUpgrade(save, 'ram-scoop') && star.stable) addAmount(save, 'fuel', 2);
 
   runModules(save, 1);
   updateStranded(save, baseSeedInt);

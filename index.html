@@ -3,13 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#060a1a">
+  <meta name="description" content="Chart a living galaxy, follow its genes, and find the world where it all began.">
   <title>Xeno-Chart</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preload" href="./assets/fonts/forum-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <div id="app"></div>
-  <noscript>Xeno-Chart requires JavaScript to run.</noscript>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <canvas id="chart" aria-label="Star chart"></canvas>
+  <main id="ui"></main>
+  <noscript>Xeno-Chart needs JavaScript to run.</noscript>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

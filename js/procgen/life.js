@@ -1,6 +1,7 @@
 import { rngFor, deriveSeedInt } from './prng.js';
 import {
   BIOSIGNATURE_BASE_CHANCE, BIOCHEMISTRY_TYPES, LIFE_STAGES, TECH_TIERS, ENCOUNTER_TYPES, MODULES,
+  INTELLIGENT_LIFE_CHANCE,
   HABITABLE_ZONE_LIFE_MULTIPLIER, OUTSIDE_HABITABLE_ZONE_LIFE_MULTIPLIER,
 } from '../data/constants.js';
 import { generateSpeciesName } from './names.js';
@@ -42,20 +43,25 @@ function deriveGenesisMarkerId(baseSeedInt, planetId) {
  * planet without `hasSurfaceWater` can still host microbial/simple life but
  * never gets clamped up to complex/intelligent.
  */
-export function rollLife(baseSeedInt, planetId, star, planetClass, inHabitableZone) {
+export function rollLife(baseSeedInt, planetId, star, planetClass, inHabitableZone, guaranteed = false) {
   const rng = rngFor(baseSeedInt, planetId, 'life');
   const classMult = CLASS_MULTIPLIER[planetClass.key] ?? 0.2;
   const starMult = star.stable ? 1.0 : 0.1;
   const zoneMult = inHabitableZone ? HABITABLE_ZONE_LIFE_MULTIPLIER : OUTSIDE_HABITABLE_ZONE_LIFE_MULTIPLIER;
   const chance = BIOSIGNATURE_BASE_CHANCE * classMult * starMult * zoneMult;
 
-  if (!rng.chance(chance)) return null;
+  if (!rng.chance(chance) && !guaranteed) return null;
 
   const biochemistry = rng.weightedPick(BIOCHEMISTRY_TYPES);
   let stage = rng.weightedPick(LIFE_STAGES);
   if (!planetClass.hasSurfaceWater && (stage.key === 'complex' || stage.key === 'intelligent')) {
     stage = SIMPLE_STAGE;
   }
+  if (planetClass.hasSurfaceWater && !guaranteed
+    && rngFor(baseSeedInt, planetId, 'mind').chance(INTELLIGENT_LIFE_CHANCE)) {
+    stage = LIFE_STAGES.find((s) => s.key === 'intelligent');
+  }
+  if (guaranteed && stage.key === 'intelligent') stage = SIMPLE_STAGE; // no first contact in the opening minute
   const genesisMarkerId = deriveGenesisMarkerId(baseSeedInt, planetId);
   const speciesName = generateSpeciesName(baseSeedInt, planetId);
 
