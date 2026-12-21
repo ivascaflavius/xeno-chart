@@ -8,8 +8,13 @@ export const BASE_SENSOR_RANGE_LY = 14;
 
 export const BASE_JUMP_FUEL_COST = 3;
 export const FUEL_COST_PER_LY = 0.8;
-export const JUMP_OXYGEN_DRAW = 1;
-export const JUMP_FOOD_DRAW = 1;
+export const JUMP_OXYGEN_DRAW = 2;
+export const JUMP_FOOD_DRAW = 3;
+// Drifting (waiting one cycle so modules can work) and each drill pass both
+// cost breathing time, so neither is ever free.
+export const DRIFT_OXYGEN_DRAW = 1;
+export const DRIFT_FOOD_DRAW = 1;
+export const DRILL_OXYGEN_DRAW = 1;
 export const WORMHOLE_FLAT_FUEL_COST = 4;
 
 export const LONG_RANGE_SCAN_CHARGE_COST = 3;
@@ -67,10 +72,8 @@ export const MODULES = {
   hydroponics: {
     label: 'Hydroponics Bay',
     input: 'water',
-    secondaryInput: 'oxygen',
     ratePerCycle: 2,
-    secondaryRatePerCycle: 1,
-    outputs: { food: 2 },
+    outputs: { food: 2, oxygen: 1 }, // plants breathe out
   },
   reactor: {
     label: 'Reactor',
@@ -181,7 +184,7 @@ export const PLANET_CLASSES = [
     key: 'ocean', label: 'Ocean world', weight: 4, minerals: ['ice', 'water'], color: '#3f7fb0', hasSurfaceWater: true, zones: ['habitable'],
   },
   {
-    key: 'gas-giant', label: 'Gas giant', weight: 5, minerals: [], color: '#d8b06b', hasSurfaceWater: false, zones: ['inner', 'habitable', 'outer'],
+    key: 'gas-giant', label: 'Gas giant', weight: 5, minerals: ['hydrogen'], color: '#d8b06b', hasSurfaceWater: false, zones: ['inner', 'habitable', 'outer'],
   },
   {
     key: 'barren', label: 'Barren', weight: 4, minerals: ['ore'], color: '#8b8b8b', hasSurfaceWater: false, zones: ['inner', 'outer'],
@@ -190,7 +193,7 @@ export const PLANET_CLASSES = [
     key: 'earth-like', label: 'Earth-analogue', weight: 3, minerals: ['ore', 'water'], color: '#3a6ea5', hasSurfaceWater: true, zones: ['habitable'],
   },
   {
-    key: 'ice-giant', label: 'Ice giant', weight: 3, minerals: ['ice'], color: '#5a9bc2', hasSurfaceWater: false, zones: ['outer'],
+    key: 'ice-giant', label: 'Ice giant', weight: 3, minerals: ['ice', 'hydrogen'], color: '#5a9bc2', hasSurfaceWater: false, zones: ['outer'],
   },
   {
     key: 'super-earth', label: 'Super-Earth', weight: 3, minerals: ['ore', 'water'], color: '#5a8a5f', hasSurfaceWater: true, zones: ['inner', 'habitable'],
@@ -261,6 +264,9 @@ export const LIFE_STAGES = [
 ];
 
 export const BIOSIGNATURE_BASE_CHANCE = 0.12;
+// Rolled separately from the stage weights, only on life with surface water,
+// so roughly 1 system in 25 is inhabited (it used to be 1 in 330).
+export const INTELLIGENT_LIFE_CHANCE = 0.24;
 
 // --- Intelligent life & encounters (§3, Phase 3) ---
 export const TECH_TIERS = [
@@ -288,9 +294,11 @@ export const GLOBAL_STORAGE_KEY = 'xeno-chart:global';
 // direct per-system roll, so both endpoints agree on each other without any
 // global/non-lazy bookkeeping: a bucket either has a pair or it doesn't, and
 // querying either endpoint's system yields the same answer.
-export const WORMHOLE_BUCKET_CELLS = 40;
-export const WORMHOLE_BUCKET_CHANCE = 0.5;
-export const WORMHOLE_SNAP_SEARCH_RADIUS = 4;
+// 8x8 cells hold about 32 systems, so one pair each puts a wormhole in
+// roughly 1 system in 16 (it used to be 1 in 770).
+export const WORMHOLE_BUCKET_CELLS = 8;
+export const WORMHOLE_BUCKET_CHANCE = 1;
+export const WORMHOLE_SNAP_SEARCH_RADIUS = 3;
 
 // --- Hazards (§10, Phase 2) ---
 export const HAZARD_TYPES = [
@@ -298,6 +306,30 @@ export const HAZARD_TYPES = [
   { key: 'radiation-zone', label: 'Radiation Zone' },
   { key: 'asteroid-field', label: 'Asteroid Field' },
 ];
+// --- The Origin quest ---
+export const ORIGIN_DISTANCE_CELLS = [15, 19];
+export const BEARINGS_TO_PINPOINT = 3;
+// Half-width of a sample's bearing cone in degrees, by life stage.
+export const BEARING_SPREAD_DEG = {
+  microbial: 24, simple: 15, complex: 8, intelligent: 4,
+};
+
+// --- Signal tuning (close-range scan) ---
+export const SCAN_GOOD_MATCH = 0.72;
+export const SCAN_CLEAN_MATCH = 0.93;
+export const CLEAN_SCAN_CHARGE_REFUND = 4;
+export const CLEAN_SCAN_YIELD_BONUS = 1.25;
+
+// --- Drilling: pass n (0-based) pulls YIELD[n] units and risks RISK[n] ---
+export const DRILL_YIELD = [9, 11, 13, 16, 20, 24];
+export const DRILL_RISK = [0, 0.07, 0.16, 0.28, 0.42, 0.55];
+export const DRILL_COLLAPSE_KEEP = 0.35;
+
+// --- Upgrades: a new offer of three opens at each of these system counts ---
+export const UPGRADE_MILESTONES = [3, 6, 10, 15, 21, 28, 36, 45, 55, 66];
+
+export const EVENT_CHANCE = 0.42;
+
 export const HAZARD_CHANCE_EACH = 0.08;
 export const SOLAR_FLARE_SCAN_MULTIPLIER = 0.6;
 export const RADIATION_ZONE_SCAN_CHARGE_MULTIPLIER = 1.75;
@@ -306,6 +338,21 @@ export const ASTEROID_FIELD_FUEL_MULTIPLIER = 1.4;
 // --- Achievements (§11, Phase 2) — flat list, no tiers. `tier` drives the
 // celebration rarity (§11a) when the achievement unlocks.
 export const ACHIEVEMENTS = [
+  {
+    key: 'origin-found', label: 'Where It Began', description: 'Find the Origin.', tier: 'landmark', iconName: 'lineage',
+  },
+  {
+    key: 'clean-scan', label: 'Perfect Pitch', description: 'Tune a clean signal by hand.', tier: 'minor', iconName: 'scan',
+  },
+  {
+    key: 'deep-drill', label: 'One More Pass', description: 'Bring up a haul after five or more drill passes.', tier: 'notable', iconName: 'harvest',
+  },
+  {
+    key: 'first-upgrade', label: 'Refit', description: 'Install a ship upgrade.', tier: 'minor', iconName: 'settings',
+  },
+  {
+    key: 'daily-run', label: 'Same Sky', description: 'Finish a daily chart.', tier: 'notable', iconName: 'map',
+  },
   {
     key: 'first-pulsar', label: 'First Pulsar', description: 'Discover a neutron star.', tier: 'notable', iconName: 'pulsar',
   },

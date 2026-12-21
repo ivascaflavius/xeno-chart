@@ -1,0 +1,226 @@
+// Everything outside a run: title, new expedition, saves, settings, pause, ending.
+import { el } from '../components/dom.js';
+import {
+  page, button, iconOnly, para, choices, confirm, dialog, liveCanvas, fact, copyText, tabs,
+} from '../components/kit.js';
+import { SAVE_SLOT_COUNT, HULL_COLORS, SHIP_CLASSES, LIFE_SUPPORT_COUNTDOWN_CYCLES } from '../../data/constants.js';
+import * as saveManager from '../../save/saveManager.js';
+import { isSupported as hapticsSupported } from '../../audio/hapticsManager.js';
+import { drawShip, hullHex } from '../../render/shipArt.js';
+import { generateShipName, generateGalaxyName } from '../../procgen/names.js';
+import { seedToInt } from '../../procgen/prng.js';
+import { score, originProgress } from '../../systems/origin.js';
+import { getSystem, distanceLy } from '../../procgen/galaxy.js';
+import { journalList, codexItems } from './logs.js';
+
+const DAILY = /^daily-(\d{4}-\d{2}-\d{2})$/;
+export const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'long' });
+const sharedSeed = () => new URLSearchParams(window.location.search).get('seed')?.trim().slice(0, 60) || null;
+const linkFor = (seed) => `${window.location.origin}${window.location.pathname}?seed=${encodeURIComponent(seed)}`;
+const randomSeed = () => String(Math.floor(Math.random() * 1e9));
+
+/** Starts right away when a slot is free, otherwise asks which run to replace. */
+function launch(gs, options) {
+  const slot = gs.firstEmptySlot();
+  const dailyDate = DAILY.exec(options.seedInput || '')?.[1] || null;
+  if (slot !== null) { gs.startNewExpedition({ ...options, dailyDate, slot }); return; }
+  dialog((close) => [
+    el('h2', { text: 'All three slots are in use' }),
+    para('Choose an expedition to replace. It cannot be recovered afterwards.'),
+    el('div', { className: 'event-choices' }, Array.from({ length: SAVE_SLOT_COUNT }, (_, i) => {
+      const s = gs.peekSave(i);
+      return button(s.galaxyName, () => { close(); gs.startNewExpedition({ ...options, dailyDate, slot: i }); }, {
+        kind: 'danger', note: `${s.stats.systemsVisited.length} system${s.stats.systemsVisited.length === 1 ? '' : 's'}${s.gameOver ? ', ended' : ''}`,
+      });
+    })),
+    el('div', { className: 'actions' }, [button('Cancel', close)]),
+  ]);
+}
+
+export function mainMenu(gs, stage, root) {
+  const latest = gs.latestSlot();
+  const run = latest === null ? null : gs.peekSave(latest);
+  const shared = sharedSeed();
+  const date = today();
+  const best = gs.global.daily[date];
+  const fresh = { seedInput: randomSeed(), slot: null };
+  const newRun = () => launch(gs, fresh);
+
+  const first = shared
+    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', note: 'shared chart' })
+    : run
+      ? button('Continue', () => gs.loadExpedition(latest), { kind: 'primary big', note: `${run.shipName}, ${run.galaxyName}` })
+      : button('Launch', newRun, { kind: 'primary big' });
+  root.replaceChildren(el('section', { className: 'title-screen' }, [
+    el('div', { className: 'title-block' }, [
+      el('h1', { text: 'Xeno-Chart' }),
+      para('Every living thing in this galaxy came from one world. Go and find it.'),
+    ]),
+    el('div', { className: 'title-actions' }, [
+      first,
+      shared && run ? button('Continue', () => gs.loadExpedition(latest), { note: run.galaxyName }) : null,
+      shared || run ? button('New expedition', newRun) : null,
+      button('Daily chart', () => launch(gs, { seedInput: `daily-${date}` }), { note: best ? `best ${best.score}` : prettyDate(date) }),
+      button('Custom launch', () => gs.show('NEW_EXPEDITION'), { kind: 'quiet' }),
+    ]),
+    el('nav', { className: 'title-nav' }, [
+      ['save', 'Saves', 'SLOTS'], ['trophy', 'Achievements', 'ACHIEVEMENTS'], ['help', 'How to play', 'HELP'], ['settings', 'Settings', 'SETTINGS'], ['credits', 'Credits', 'CREDITS'],
+    ].map(([i, label, screen]) => iconOnly(i, label, () => gs.show(screen)))),
+  ]));
+}
+
+export function newExpedition(gs, stage, root) {
+  const opts = {
+    seedInput: sharedSeed() || randomSeed(), difficulty: 'expedition', shipClass: 'standard', hullColor: 'default',
+  };
+  const nameFor = () => generateShipName(seedToInt(opts.seedInput || '0'));
+  const ship = el('input', { type: 'text', value: nameFor(), maxlength: 30, id: 'ship-name' });
+  const galaxy = el('span', { className: 'dim', text: generateGalaxyName(seedToInt(opts.seedInput)) });
+  const seed = el('input', {
+    type: 'text',
+    value: opts.seedInput,
+    maxlength: 60,
+    id: 'seed',
+    onInput: () => {
+      const wasDefault = ship.value === nameFor();
+      opts.seedInput = seed.value.trim();
+      if (wasDefault) ship.value = nameFor();
+      galaxy.textContent = opts.seedInput ? generateGalaxyName(seedToInt(opts.seedInput)) : 'A random galaxy';
+    },
+  });
+  const swatches = el('div', { className: 'swatches' });
+  const drawSwatches = () => swatches.replaceChildren(...HULL_COLORS.map((c) => el('button', {
+    type: 'button', className: `swatch${c.key === opts.hullColor ? ' on' : ''}`, style: `--c:${c.color}`, title: c.label, 'aria-label': c.label, 'aria-pressed': String(c.key === opts.hullColor), onClick: () => { opts.hullColor = c.key; drawSwatches(); },
+  })));
+  drawSwatches();
+
+  root.replaceChildren(page('Custom launch', () => gs.back(), [
+    liveCanvas('ship-art short', (g, w, h, t) => drawShip(g, w / 2, h * 0.44, h * 0.38, { hull: hullHex(opts.hullColor), shipClass: opts.shipClass, thrust: 0.25, t })),
+    swatches,
+    el('div', { className: 'field' }, [el('label', { for: 'ship-name', text: 'Ship name' }), ship]),
+    choices(SHIP_CLASSES.map((c) => ({ key: c.key, label: c.label.replace('-Focused', ''), note: { standard: 'No strengths, no gaps', scanner: 'Surveys reach 25% further', efficient: 'Jumps use 20% less fuel' }[c.key] })), opts.shipClass, (k) => { opts.shipClass = k; }),
+    el('div', { className: 'field' }, [el('label', { for: 'seed', text: 'Seed' }), seed, galaxy]),
+    choices([
+      { key: 'expedition', label: 'Expedition', note: 'Run out of air or food and it ends' },
+      { key: 'relaxed', label: 'Relaxed', note: 'Your ship wears down instead' },
+    ], opts.difficulty, (k) => { opts.difficulty = k; }),
+  ], { footer: [button('Launch', () => launch(gs, { ...opts, shipName: ship.value }), { kind: 'primary big', iconName: 'rocket' })] }));
+}
+
+export function slots(gs, stage, root) {
+  const draw = () => {
+    root.replaceChildren(page('Saves', () => gs.back(), Array.from({ length: SAVE_SLOT_COUNT }, (_, i) => {
+      const s = gs.peekSave(i);
+      const file = el('input', { type: 'file', accept: 'application/json', className: 'sr', tabindex: '-1', 'aria-hidden': 'true' });
+      file.addEventListener('change', async () => {
+        if (!file.files[0]) return;
+        const r = await saveManager.importSaveFromFile(file.files[0]);
+        file.value = '';
+        if (!r.ok) { dialog((close) => [el('h2', { text: 'That file is not a Xeno-Chart save' }), para('Nothing was changed. Pick a .json file made with Export.'), el('div', { className: 'actions' }, [button('OK', close, { kind: 'primary' })])]); return; }
+        const go = () => { gs.importSave(r.save, i); draw(); };
+        if (s) confirm('Replace this expedition?', `${s.galaxyName} will be overwritten.`, 'Replace', go); else go();
+      });
+      const load = button('Import', () => file.click(), { kind: 'quiet' });
+      if (!s) return el('section', { className: 'slot empty' }, [el('h2', { text: `Slot ${i + 1}` }), para('Empty', 'dim'), el('div', { className: 'actions' }, [load, file])]);
+      return el('section', { className: 'slot' }, [
+        el('h2', { text: s.galaxyName }),
+        para(`${s.shipName}, ${s.stats.systemsVisited.length} system${s.stats.systemsVisited.length === 1 ? '' : 's'}, cycle ${s.cycle}${s.gameOver ? ', ended' : ''}`, 'dim'),
+        el('div', { className: 'actions' }, [
+          button(s.gameOver ? 'See ending' : 'Resume', () => gs.loadExpedition(i), { kind: 'primary' }),
+          button('Export', () => saveManager.exportSaveToFile(s), { kind: 'quiet' }), load, file,
+          button('Delete', () => confirm('Delete this expedition?', 'This cannot be undone.', 'Delete', () => { gs.deleteSave(i); draw(); }), { kind: 'quiet' }),
+        ]),
+      ]);
+    })));
+  };
+  draw();
+}
+
+export function settings(gs, stage, root) {
+  const { global } = gs;
+  const toggle = (label, get, set) => {
+    const input = el('input', { type: 'checkbox', role: 'switch', checked: get(), onChange: () => { set(input.checked); gs.applyGlobalSettings(); } });
+    return el('label', { className: 'switch' }, [el('span', { text: label }), input]);
+  };
+  const volume = el('input', { type: 'range', min: '0', max: '1', step: '0.05', value: global.audio.volume, id: 'volume', onInput: () => { global.audio.volume = Number(volume.value); gs.applyGlobalSettings(); } });
+  const name = el('input', { type: 'text', value: global.commanderName || '', maxlength: 30, id: 'cmdr', onChange: () => { global.commanderName = name.value.trim(); gs.applyGlobalSettings(); } });
+  root.replaceChildren(page('Settings', () => gs.back(), [
+    el('div', { className: 'field' }, [el('label', { for: 'cmdr', text: 'Commander name' }), name]),
+    toggle('Sound', () => global.audio.enabled, (v) => { global.audio.enabled = v; }),
+    toggle('Music', () => global.audio.music !== false, (v) => { global.audio.music = v; }),
+    el('div', { className: 'field' }, [el('label', { for: 'volume', text: 'Volume' }), volume]),
+    hapticsSupported() ? toggle('Vibration', () => global.haptics.enabled, (v) => { global.haptics.enabled = v; }) : null,
+    para('Long animations shorten themselves if your device asks for reduced motion.', 'dim'),
+    button('Erase everything', () => confirm('Erase everything?', 'Every save, achievement and daily result on this device. This cannot be undone.', 'Erase', () => {
+      saveManager.resetAllData();
+      gs.global = saveManager.loadGlobal();
+      gs.save = null;
+      gs.applyGlobalSettings();
+      gs.show('MAIN_MENU');
+    }), { kind: 'quiet' }),
+  ]));
+}
+
+export function paused(gs, stage, root) {
+  const link = button('Copy link to this chart', () => copyText(linkFor(gs.save.seed), link), { iconName: 'copy' });
+  root.replaceChildren(page(gs.save.galaxyName, () => gs.back(), [
+    para(`Cycle ${gs.save.cycle}, seed ${gs.save.seed}. Saved after every action.`, 'dim'),
+    el('div', { className: 'menu-list' }, [
+      button('Resume', () => gs.show('FLIGHT'), { kind: 'primary', iconName: 'resume' }),
+      button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),
+      button('Journal', () => gs.show('JOURNAL'), { iconName: 'journal' }),
+      button('How to play', () => gs.show('HELP'), { iconName: 'help' }),
+      button('Settings', () => gs.show('SETTINGS'), { iconName: 'settings' }),
+      link,
+      gs.save.originFound ? button('Send the chart home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
+      button('Main menu', () => gs.show('MAIN_MENU'), { iconName: 'home' }),
+    ]),
+  ]));
+}
+
+const ENDINGS = {
+  origin: (s) => ['You found where it began', `${s.shipName} sends its chart home. Somebody will spend a lifetime reading it.`],
+  'life-support': (s) => [s.resources.oxygen <= 0 ? 'Out of air' : 'Out of food', `${s.resources.oxygen <= 0 ? 'Oxygen' : 'Food'} sat at zero for ${LIFE_SUPPORT_COUNTDOWN_CYCLES} cycles. ${s.resources.oxygen <= 0 ? 'Ice and water both make more, so keep some in the hold before drilling deep.' : 'Water makes more, so look for ocean and earth-like worlds.'}`],
+  deadlock: () => ['Adrift', 'No fuel, no ore to refine and no beacons left. Next time, save a beacon and leave a system with enough fuel for two jumps.'],
+};
+
+export function gameOver(gs, stage, root) {
+  const { save } = gs;
+  const [title, text] = (ENDINGS[save.gameOverReason] || ENDINGS['life-support'])(save);
+  const q = originProgress(save, gs.baseSeedInt);
+  const total = score(save);
+  const daily = save.dailyDate;
+  const share = [
+    daily ? `Xeno-Chart daily, ${prettyDate(daily)}` : `Xeno-Chart: ${save.galaxyName}`,
+    save.originFound ? `Found the Origin in ${save.stats.jumpsMade} jumps` : `${save.stats.systemsVisited.length} systems, ${q.count} of ${q.needed} bearings`,
+    `Score ${total}`, linkFor(save.seed),
+  ].join('\n');
+  const originSys = getSystem(gs.baseSeedInt, gs.originId());
+  const away = distanceLy(gs.currentSystem().pos, originSys.pos);
+  const found = ['stellar', 'planetary', 'biological'].reduce((n, t) => n + Object.keys(save.codex[t]).length, 0);
+  const all = ['stellar', 'planetary', 'biological'].reduce((n, t) => n + codexItems(t).length, 0);
+  const shareBtn = button('Copy result', () => copyText(share, shareBtn), { iconName: 'copy' });
+  root.replaceChildren(el('section', { className: `page ending ${save.gameOverReason === 'origin' ? 'won' : ''}` }, [
+    el('header', {}, [el('h1', { text: title }), para(text), el('p', { className: 'score' }, [el('span', { text: 'Score' }), el('b', { text: total.toLocaleString('en') })])]),
+    el('div', { className: 'page-body' }, tabs([['run', 'This run'], ['journal', 'Journal']], (k) => (k === 'journal' ? journalList(save) : [
+      el('dl', { className: 'facts two' }, [
+        fact('Systems visited', String(save.stats.systemsVisited.length)), fact('Jumps', String(save.stats.jumpsMade)),
+        fact('Species sampled', String(save.stats.lifeFound)), fact('Codex', `${found} of ${all}`),
+        fact('Distance', `${save.stats.distanceTraveled.toFixed(0)} ly`), fact('Cycles', String(save.cycle)),
+      ]),
+      save.originFound ? null : para(q.pinpointed ? `The Origin was ${away.toFixed(0)} ly away, at ${originSys.name}.` : `You had ${q.count} of ${q.needed} bearings. The Origin is still out there on this seed.`, 'strong'),
+    ].filter(Boolean)))),
+    el('footer', { className: 'page-foot' }, [
+      button('New expedition', () => launch(gs, { seedInput: randomSeed() }), { kind: 'primary', iconName: 'rocket' }),
+      button('Same chart again', () => gs.startNewExpedition({
+        seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
+      })),
+      shareBtn, button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
+    ]),
+  ]));
+}
+

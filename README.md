@@ -1,8 +1,7 @@
 # Xeno-Chart
 
-A lone ship drifts through a procedurally generated galaxy, scanning stars and
-planets for minerals and — rarely — life, while managing a fuel/power/life-support
-economy that makes every jump a real decision.
+Every living thing in this galaxy came from one world. Chart the stars, follow
+the genes, and find it before your air runs out.
 
 Xeno-Chart is a single-player, browser-based space exploration game. It's a
 self-contained HTML5/CSS3/ES6+ web app — vanilla JS, no build step, no backend.
@@ -23,28 +22,21 @@ npx serve
 
 Then open `http://localhost:8000` (or whatever port is printed).
 
-## Status
+## How it plays
 
-**Experimental — still in active development, not a finished/1.0 release.**
-All four build phases from the spec are implemented (core loop, wormholes,
-hazards, achievements, intelligent life, lineage web, ship classes), plus two
-rounds of post-launch polish. The first added a deliberate "take a sample"
-step for biosignatures, animated orbit diagrams for systems/moons, a
-star-class-driven habitable zone that actually shapes which planet types can
-appear where, physical stats for stars and planets, procedural naming for
-systems/planets/ships, and a proper deadlock ending (being stranded with no
-beacons, scans, or harvests left now ends the run instead of freezing). The
-second added a much wider variety of discoverable stars (red/blue giants,
-binary systems with a real mutual orbit, supernova remnants, rogue planets)
-and planets (hot Jupiters, super-Earths, iron/dwarf worlds, binary planets), a
-Journal event log, a redesigned Game Over screen (tabbed Details/Journal/
-Codex, a full explanation of why the run actually ended, Copy Seed), a
-Saved-Slots/Continue-latest split on the main menu, early low-resource
-warnings and a consistent ship/cargo status bar shared across every gameplay
-screen, and general UI/icon polish (achievement icons, more compact resource
-bars, repositioned discovery toasts). See [specs/specs.md](specs/specs.md)
-for the full design, build-phase plan, and a running log of what's shipped
-beyond the original phase list (§16b, §16c).
+- **Survey** to chart nearby stars, then **jump**, spending fuel, oxygen and food.
+- **Scan** a system by tuning your wave to its signal. A better match shows more.
+- **Sample** life. Each species draws a cone on the chart that contains the
+  Origin; where three cross, you'll find it.
+- **Drill** pass by pass for ore, ice, water and hydrogen. Every pass brings up
+  more and is likelier to bring the shaft down.
+- **Refit** the ship with hydrogen, and decide what to do about whoever you meet.
+
+There's a shared daily chart, and any galaxy can be sent as a link with `?seed=`.
+
+Everything is generated from the seed. Worlds and stars are drawn with WebGL
+shaders, sound is synthesized with Web Audio, and nothing is fetched from
+elsewhere. See [specs/specs.md](specs/specs.md) for the design.
 
 ## Credits
 
@@ -53,4 +45,5 @@ with the assistance of, Claude Code (Anthropic).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled fonts, Forum and Albert Sans, are under
+the [SIL Open Font License](assets/fonts/OFL.txt).

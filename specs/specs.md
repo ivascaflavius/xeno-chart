@@ -8,6 +8,78 @@ both desktop (mouse) and mobile (touch) from the first build.
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
 
+## 0. The overhaul (December 2026) — read this first
+
+This section describes the game as it stands. **Where it disagrees with
+anything below, this section wins.** The rest is kept for the data model,
+procedural generation and the reasoning behind older decisions.
+
+**Goal.** Every species in a galaxy descends from one world, the Origin: one
+system, 15-19 grid cells from the start (`getOriginSystemId`). Each sampled
+species adds a bearing, a cone that always contains it. Advanced life gives a
+narrower cone. Three bearings mark it on the chart. Sampling it wins; the
+player can then end the run or keep exploring. Bearings are derived from
+`lifeDiscoveries` alone (`systems/origin.js`).
+
+**Close scan = tuning.** Three sliders match a wave to a signal
+(`ui/tuner.js`). Rough shows planets and deposits, good adds life and
+wormholes, clean adds 25% richer drilling and 4 charge back. Auto-tune always
+lands good. This replaces the one-tap scan in §2.
+
+**Harvest = drilling.** One session per planet, pass by pass. Later passes
+yield more and risk a collapse that spills most of the hopper
+(`systems/drill.js`). Each pass is one cycle and one oxygen, always shown
+first. No action ever runs hidden cycles. The starting system's first three
+passes are safe.
+
+**Economy rules.** A module never runs when the tank it fills is full.
+Hydroponics makes food and a little oxygen from water and consumes no oxygen.
+The reactor leaves 10 fuel in the tank unless charge is nearly gone. Drifting
+waits one cycle. Gas and ice giants yield hydrogen, which pays for upgrades.
+
+**Upgrades.** Sixteen (`data/upgrades.js`), offered three at a time at the
+system counts in `UPGRADE_MILESTONES`.
+
+**Encounters.** Thirty (`data/events.js`), rolled at 42% on first arrival.
+Costs are shown, and a choice that can go wrong says so.
+
+**Rarity.** Wormholes about 1 system in 16, intelligent life about 1 in 27.
+The first system always has a sample.
+
+**Sharing.** `?seed=` opens a shared chart. The daily chart's seed is
+`daily-YYYY-MM-DD`; the best score per day is kept in the global save.
+
+**Seeded luck.** Collapses, encounters and offers all derive from the seed,
+so reloading never rerolls them.
+
+**Presentation.** One live stage (`render/stage.js`) sits behind everything:
+a WebGL canvas for sky, stars and worlds, and a 2D canvas for chart lines.
+Galaxy, system and planet are one continuous zoom. This replaces the SVG art
+of §7 and §15a, the four stacked gameplay screens of §16d, the menu scene of
+§15b and the separate map, system and scan screens in §4. Without WebGL, worlds
+fall back to shaded discs and the game stays playable. Resolution drops by
+itself when frames run long.
+
+**Interface.** Four gauges, a quest strip and one dock holding the actions for
+whatever the camera is on (`ui/screens/flight.js`). Mint means life, coral means
+danger, brass means something you can do. Type is Forum and Albert Sans,
+self-hosted in `assets/fonts`. `prefers-reduced-motion` is respected.
+
+**Music.** A generative score (`audio/music.js`) follows the star you are at
+and darkens when life support fails. It has its own switch.
+
+**Structure.** `state/gameState.js` never touches the DOM. It performs actions,
+returns plain results and calls listeners, so the rules run headless. `main.js`
+connects it to the stage, screens and sound.
+
+**Saves.** `SAVE_VERSION` is 2. Version 1 saves and exports are upgraded on load
+(`normalizeSave`). Positions, stars and planets of existing seeds are unchanged;
+wormholes, some life and hydrogen deposits are new.
+
+**Balance check.** Simulated players who drill sensibly reach the Origin in
+about 9 runs out of 10, usually in about 15 jumps. Careless ones make it in
+fewer than half.
+
 ## 1. One-line pitch
 
 A lone ship drifts through a procedurally generated galaxy, scanning stars and

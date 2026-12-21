@@ -27,7 +27,12 @@ export function loadAllSaves() {
 
 export function writeSave(slot, save) {
   save.lastPlayedAt = Date.now();
-  localStorage.setItem(keyForSlot(slot), JSON.stringify(save));
+  try {
+    localStorage.setItem(keyForSlot(slot), JSON.stringify(save));
+    return true;
+  } catch {
+    return false; // storage full or blocked — play on, the run just isn't saved
+  }
 }
 
 export function deleteSave(slot) {
@@ -55,11 +60,16 @@ function normalizeGlobal(global) {
     audio: { ...empty.audio, ...global.audio },
     haptics: { ...empty.haptics, ...global.haptics },
     achievements: global.achievements || {},
+    daily: global.daily || {},
   };
 }
 
 export function writeGlobal(global) {
-  localStorage.setItem(GLOBAL_STORAGE_KEY, JSON.stringify(global));
+  try {
+    localStorage.setItem(GLOBAL_STORAGE_KEY, JSON.stringify(global));
+  } catch {
+    // storage full or blocked
+  }
 }
 
 /** Clears every save slot (and each one's own codex progress) plus global achievement progress (§14). */

@@ -1,7 +1,7 @@
 // All audio is synthesized via the Web Audio API — no external audio files
-// (§15, §21). Short envelope-shaped tones for stingers/warnings only — no
-// continuous ambient loop, so nothing hums away while browsing menus; sound
-// only ever plays in direct response to a player action.
+// (§15, §21). Short envelope-shaped tones for actions and finds here; the
+// generative score lives in music.js and has its own switch.
+import { setMusic } from './music.js';
 
 let ctx = null;
 let masterGain = null;
@@ -19,8 +19,21 @@ function ensureContext() {
   return ctx;
 }
 
+/** Browsers only allow sound after a tap, so this runs on the first one. */
+export function unlock() {
+  const audioCtx = ensureContext();
+  if (!audioCtx) return;
+  if (audioCtx.state === 'suspended' && !document.hidden) audioCtx.resume().then(syncMusic, () => {});
+  syncMusic();
+}
+
+function syncMusic() {
+  if (ctx) setMusic(ctx, masterGain, settings.enabled && settings.music !== false);
+}
+
 export function configure(newSettings) {
   settings = newSettings;
+  syncMusic();
   if (masterGain && ctx) {
     masterGain.gain.setTargetAtTime(settings.enabled ? settings.volume : 0, ctx.currentTime, 0.05);
   }
@@ -119,6 +132,47 @@ export function playDistressCue() {
   playToneAt(t, 440, 0.1, 0.3);
   playToneAt(t + 0.16, 440, 0.1, 0.3);
   playToneAt(t + 0.32, 440, 0.1, 0.3);
+}
+
+/** Low grind for a drill pass, rising a little with depth. */
+export function playDrillCue(pass = 0) {
+  if (!settings.enabled) return;
+  const audioCtx = ensureContext();
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  for (let i = 0; i < 7; i++) playToneAt(t + i * 0.1, 72 + pass * 9 + (i % 2) * 14, 0.12, 0.34, { freqEnd: 58 + pass * 9 });
+}
+
+/** The shaft going: a falling rumble. */
+export function playCollapseCue() {
+  if (!settings.enabled) return;
+  const audioCtx = ensureContext();
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  playToneAt(t, 190, 0.7, 0.5, { freqEnd: 32 });
+  playToneAt(t + 0.07, 120, 0.9, 0.4, { freqEnd: 28 });
+}
+
+/** Long swell under a jump, timed to the flash. */
+export function playWarpSwell() {
+  if (!settings.enabled) return;
+  const audioCtx = ensureContext();
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime;
+  for (const [f, e] of [[55, 220], [82, 331], [110, 445]]) {
+    const o = audioCtx.createOscillator();
+    const v = audioCtx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(e, t + 2.35);
+    v.gain.setValueAtTime(0.0001, t);
+    v.gain.exponentialRampToValueAtTime(0.13, t + 2.2);
+    v.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+    o.connect(v);
+    v.connect(masterGain);
+    o.start(t);
+    o.stop(t + 3.5);
+  }
 }
 
 /** Descending two-note tone for the expedition ending — deliberately the only cue in this file that falls in pitch, so it reads as final rather than another routine action cue. */

@@ -6,7 +6,7 @@ import { zoneForIndex } from './habitability.js';
 const MINERAL_ROLL_RANGES = {
   ore: [20, 60],
   ice: [20, 50],
-  water: [10, 40],
+  water: [16, 44],
 };
 
 function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMineralBearing) {
@@ -26,8 +26,13 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
 
   const minerals = {};
   for (const mineral of cls.minerals) {
+    if (mineral === 'hydrogen') continue; // rolled below on its own stream
     const [lo, hi] = MINERAL_ROLL_RANGES[mineral];
     minerals[mineral] = rng.int(lo, hi);
+  }
+
+  if (cls.minerals.includes('hydrogen')) {
+    minerals.hydrogen = rngFor(baseSeedInt, systemId, 'planet', index, 'hydrogen').int(12, 30);
   }
 
   const planetId = `${systemId}:p${index}`;
@@ -85,7 +90,9 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
  * Generate every planet in a system. Pure function of (baseSeedInt, systemId).
  * `isStartSystem` guarantees at least one mineral-bearing planet (§2a).
  */
-export function generatePlanets(baseSeedInt, systemId, star, isStartSystem) {
+export function generatePlanets(baseSeedInt, systemId, star, isStartSystem, isOrigin = false) {
+  if (isOrigin) return generateOriginPlanets(baseSeedInt, systemId, star);
+
   // A rogue planet occupies the "star" slot itself — it has no companion
   // star to hold planets in orbit around it, so it never has any of its own.
   if (star.class === 'ROGUE') return [];
@@ -103,5 +110,43 @@ export function generatePlanets(baseSeedInt, systemId, star, isStartSystem) {
     planets[0] = generateOnePlanet(baseSeedInt, systemId, 0, count, star, true);
   }
 
+  // The first system always carries a sample, so the first bearing toward
+  // the Origin comes within the opening minutes.
+  if (isStartSystem && !planets.some((p) => p.life)) {
+    const host = planets.find((p) => 'water' in p.minerals || 'ice' in p.minerals) || planets[0];
+    const cls = PLANET_CLASSES.find((c) => c.key === host.class);
+    host.life = rollLife(baseSeedInt, host.id, star, cls, true, true);
+  }
+
+  return planets;
+}
+
+/** The Origin's three worlds: the living one in the middle, flanked by two plain ones. */
+function generateOriginPlanets(baseSeedInt, systemId, star) {
+  const planets = [0, 1, 2].map((i) => generateOnePlanet(baseSeedInt, systemId, i, 3, star, true));
+  const cls = PLANET_CLASSES.find((c) => c.key === 'earth-like');
+  const id = planets[1].id;
+  planets[1] = {
+    id,
+    index: 1,
+    class: cls.key,
+    label: 'The Origin',
+    color: cls.color,
+    minerals: { ore: 60, water: 40 },
+    sizeRoll: 0.9,
+    moonCount: 2,
+    hotJupiter: false,
+    binaryCompanion: null,
+    isOriginWorld: true,
+    life: {
+      ...rollLife(baseSeedInt, id, star, cls, true, true),
+      biochemistry: 'carbon-dna',
+      biochemistryLabel: 'Carbon (DNA)',
+      stage: 'complex',
+      stageLabel: 'Progenitor',
+      speciesName: 'Vita prima',
+      isOrigin: true,
+    },
+  };
   return planets;
 }

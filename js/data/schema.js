@@ -1,7 +1,8 @@
 // Single source of truth for the save shape (§14). Bump SAVE_VERSION and
 // extend validateSave whenever the shape changes.
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+const READABLE_VERSIONS = [1, 2]; // v1 saves are upgraded on load, see normalizeSave()
 export const GLOBAL_VERSION = 1;
 
 export function createEmptySave() {
@@ -29,8 +30,24 @@ export function createEmptySave() {
     lifeSupportCountdown: null,
     degradedLevel: 0,
     gameOver: false,
-    // null | 'life-support' | 'deadlock' — which ending applies once gameOver is true.
+    // null | 'life-support' | 'deadlock' | 'origin' — which ending applies once gameOver is true.
     gameOverReason: null,
+    // Set once the Origin is sampled; the run can still continue afterwards.
+    originFound: false,
+    // 'YYYY-MM-DD' when this is a daily chart, else null.
+    dailyDate: null,
+    // systemId -> 'rough' | 'good' | 'clean' — how well its close scan was tuned
+    scanQuality: {},
+    // The drill in progress: { planetId, pass, hopper: { mineral: amount } } | null
+    drill: null,
+    // planetId -> 'worked' | 'collapsed' once its one drill session is over
+    sealedSites: {},
+    // Installed upgrade keys, offers taken so far, and the three on offer now
+    upgrades: [],
+    offersTaken: 0,
+    // { eventId, systemId } while an encounter waits for an answer
+    pendingEvent: null,
+    seenEvents: [],
     // { key, cyclesLeft } | null — set by a hostile intelligent-life encounter (§3, Phase 3)
     moduleDisabled: null,
     stats: {
@@ -80,8 +97,11 @@ export function createEmptyGlobal() {
     version: GLOBAL_VERSION,
     achievements: {},
     commanderName: generateDefaultCommanderName(),
-    audio: { enabled: true, volume: 0.5 },
+    audio: { enabled: true, volume: 0.5, music: true },
     haptics: { enabled: true },
+    // 'YYYY-MM-DD' -> { score, origin, jumps } — best result per daily chart
+    daily: {},
+    runsStarted: 0,
   };
 }
 
@@ -89,11 +109,30 @@ function isPlainObject(v) {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** Fills in anything an older save lacks, so every reader can rely on the full shape. */
+export function normalizeSave(save) {
+  const empty = createEmptySave();
+  if (save.distressBeaconsUsed === undefined) save.distressBeaconsUsed = save.distressBeaconUsed ? 1 : 0;
+  if (save.gameOverReason === undefined) save.gameOverReason = save.gameOver ? 'life-support' : null;
+  for (const [k, v] of Object.entries(empty)) {
+    if (save[k] === undefined || (save[k] === null && v !== null)) save[k] = v;
+  }
+  save.stats = { ...empty.stats, ...save.stats };
+  save.buffers = { ...empty.buffers, ...save.buffers };
+  save.codex = { ...empty.codex, ...save.codex };
+  // Systems scanned before tuning existed count as good scans.
+  for (const [id, d] of Object.entries(save.discoveries)) {
+    if (d.tier === 'close' && !save.scanQuality[id]) save.scanQuality[id] = 'good';
+  }
+  save.version = SAVE_VERSION;
+  return save;
+}
+
 /** Structural check — enough to reject corrupted/foreign JSON before it touches game state. */
 export function validateSave(obj) {
   if (!isPlainObject(obj)) return false;
   if (typeof obj.version !== 'number') return false;
-  if (obj.version !== SAVE_VERSION) return false;
+  if (!READABLE_VERSIONS.includes(obj.version)) return false;
   if (typeof obj.seed !== 'string') return false;
   if (obj.difficulty !== 'relaxed' && obj.difficulty !== 'expedition') return false;
   if (!isPlainObject(obj.position)) return false;

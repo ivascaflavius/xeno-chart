@@ -1,31 +1,126 @@
-import { boot } from './state/gameState.js';
+// Wires rules, scene, interface and sound together. No game logic lives here.
+import { GameState } from './state/gameState.js';
+import { createStage } from './render/stage.js';
+import * as flight from './ui/screens/flight.js';
+import * as ship from './ui/screens/ship.js';
+import * as logs from './ui/screens/logs.js';
+import * as menus from './ui/screens/menus.js';
+import { toast, clearToasts } from './ui/components/toast.js';
+import {
+  configure as configureAudio, unlock, playWarning, playGameOverCue, playStinger,
+} from './audio/audioManager.js';
+import { setMood } from './audio/music.js';
+import { configure as configureHaptics, vibrateWarning, vibrateGameOver } from './audio/hapticsManager.js';
+
+const SCREENS = {
+  MAIN_MENU: menus.mainMenu,
+  NEW_EXPEDITION: menus.newExpedition,
+  SLOTS: menus.slots,
+  SETTINGS: menus.settings,
+  PAUSED: menus.paused,
+  GAME_OVER: menus.gameOver,
+  SHIP: ship.render,
+  CODEX: logs.codex,
+  JOURNAL: logs.journal,
+  ACHIEVEMENTS: logs.achievements,
+  HELP: logs.help,
+  CREDITS: logs.credits,
+  FLIGHT: flight.render,
+};
+// These keep whatever scene is already behind them.
+const OVERLAYS = new Set(['SETTINGS', 'HELP', 'CREDITS', 'ACHIEVEMENTS']);
+const OVER_FLIGHT = new Set(['PAUSED', 'SHIP', 'CODEX', 'JOURNAL', 'GAME_OVER', 'FLIGHT']);
 
 function showFatalError(err) {
   console.error('Xeno-Chart fatal error:', err);
-  const app = document.getElementById('app');
-  if (!app) return;
-  app.innerHTML = '';
-  const wrap = document.createElement('div');
-  wrap.className = 'error-screen';
-  const title = document.createElement('p');
-  title.className = 'title';
-  title.textContent = 'Something went wrong.';
-  const sub = document.createElement('p');
-  sub.className = 'subtitle';
-  sub.textContent = 'Xeno-Chart hit an unexpected error and needs to reload.';
-  const btn = document.createElement('button');
-  btn.className = 'btn btn-primary';
-  btn.textContent = 'Reload';
-  btn.addEventListener('click', () => window.location.reload());
-  wrap.append(title, sub, btn);
-  app.appendChild(wrap);
+  const ui = document.getElementById('ui');
+  if (!ui || ui.dataset.failed) return;
+  ui.dataset.failed = '1';
+  ui.className = 'on-page';
+  ui.innerHTML = '<section class="page"><h1>Something broke</h1><p>Your expedition is saved. Reload to pick it up again.</p><button class="btn primary" type="button">Reload</button></section>';
+  ui.querySelector('button').addEventListener('click', () => window.location.reload());
 }
-
 window.addEventListener('error', (e) => showFatalError(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => showFatalError(e.reason));
 
-try {
-  boot(document.getElementById('app'));
-} catch (err) {
-  showFatalError(err);
+function boot() {
+  const ui = document.getElementById('ui');
+  const gs = new GameState();
+  let live = null;
+  let lastPlanet = null;
+
+  const stage = createStage(document.getElementById('sky'), document.getElementById('chart'), gs, {
+    onTap(hit) {
+      if (!live || live.isLocked()) return;
+      if (!hit) { if (gs.view === 'galaxy' && gs.selectedSystemId) gs.focus('galaxy'); return; }
+      if (hit.type === 'planet') gs.focus('planet', { planetId: hit.id });
+      else if (hit.type === 'system') {
+        if (hit.id === gs.save.position.systemId) gs.focus('system');
+        else gs.focus('galaxy', { systemId: hit.id });
+      }
+    },
+    onDive(view) { if (live && !live.isLocked()) gs.focus(view); },
+  });
+
+  gs.on('screen', () => {
+    const { screen } = gs;
+    document.querySelectorAll('.veil').forEach((v) => v.remove());
+    if (screen !== 'FLIGHT') clearToasts();
+    if (screen === 'MAIN_MENU') stage.showMenu();
+    if (screen === 'GAME_OVER' || screen === 'FLIGHT') {
+      ui.classList.remove('busy', 'warping');
+      stage.showFlight({ launch: !!gs.justLaunched });
+      if (screen === 'FLIGHT') stage.sync();
+    }
+    live = null;
+    lastPlanet = gs.selectedPlanetId;
+    ui.className = screen === 'FLIGHT' ? 'on-flight' : screen === 'MAIN_MENU' ? 'on-title' : 'on-page';
+    document.body.dataset.screen = screen;
+    ui.scrollTop = 0;
+    const result = SCREENS[screen](gs, stage, ui);
+    if (screen === 'FLIGHT') live = result;
+    else if (!OVERLAYS.has(screen) && !OVER_FLIGHT.has(screen)) stage.setInsets({ l: 0, r: 0, t: 0, b: 0 });
+    gs.justLaunched = false;
+    if (screen === 'GAME_OVER' && gs.justEnded) {
+      gs.justEnded = false;
+      if (gs.save.gameOverReason === 'origin') playStinger('landmark');
+      else { playGameOverCue(); vibrateGameOver(); }
+    }
+    mood();
+  });
+  gs.on('change', () => {
+    if (gs.screen !== 'FLIGHT' || !live) return;
+    if (gs.view === 'planet' && lastPlanet && lastPlanet !== gs.selectedPlanetId) stage.hop();
+    lastPlanet = gs.selectedPlanetId;
+    live.draw();
+    stage.sync();
+    mood();
+  });
+  gs.on('celebrate', (c) => { toast(c); if (c.tier === 'rare') playStinger('rare'); });
+  gs.on('warning', () => { playWarning(); vibrateWarning(); });
+  gs.on('settings', () => { configureAudio(gs.global.audio); configureHaptics(gs.global.haptics); });
+
+  function mood() {
+    const flying = gs.save && gs.screen !== 'MAIN_MENU';
+    setMood({ star: flying ? gs.currentSystem().star.class : 'menu', danger: flying && gs.save.lifeSupportCountdown !== null ? 1 : 0 });
+  }
+
+  configureAudio(gs.global.audio);
+  configureHaptics(gs.global.haptics);
+  window.addEventListener('resize', () => live?.fit());
+  document.addEventListener('pointerdown', unlock);
+  document.addEventListener('keydown', unlock);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.querySelector('.veil')) return;
+    if (gs.screen === 'FLIGHT' && live && !live.isLocked()) {
+      if (gs.view === 'planet') gs.focus('system');
+      else if (gs.view === 'system' || gs.selectedSystemId) gs.focus('galaxy');
+      else gs.show('PAUSED');
+    } else if (!['FLIGHT', 'MAIN_MENU', 'GAME_OVER'].includes(gs.screen)) gs.back();
+  });
+  gs.show('MAIN_MENU');
+  // For the browser console and automated play-throughs.
+  window.xeno = { gs, stage };
 }
+
+try { boot(); } catch (err) { showFatalError(err); }

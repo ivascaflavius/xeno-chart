@@ -1,10 +1,12 @@
 import { RESOURCE_CAPS, BUFFER_CAPS, LIFE_SUPPORT_COUNTDOWN_CYCLES } from '../data/constants.js';
+import { capBonus } from './upgrades.js';
 
 export const RESOURCE_KEYS = new Set(['fuel', 'charge', 'oxygen', 'food']);
 export const BUFFER_KEYS = new Set(['ore', 'ice', 'water', 'hydrogen']);
 
-export function capFor(key) {
-  return RESOURCE_KEYS.has(key) ? RESOURCE_CAPS[key] : BUFFER_CAPS[key];
+/** Capacity of a tank or cargo bay, including upgrades. */
+export function capFor(save, key) {
+  return (RESOURCE_KEYS.has(key) ? RESOURCE_CAPS[key] : BUFFER_CAPS[key]) + capBonus(save, key);
 }
 
 export function getAmount(save, key) {
@@ -18,7 +20,7 @@ function clamp(value, cap) {
 /** Add (or subtract, with a negative amount) from a resource or module buffer, clamped to [0, cap]. */
 export function addAmount(save, key, amount) {
   const store = RESOURCE_KEYS.has(key) ? save.resources : save.buffers;
-  store[key] = clamp(store[key] + amount, capFor(key));
+  store[key] = clamp(store[key] + amount, capFor(save, key));
 }
 
 /** True and deducts if `amount` is available; false and no-op otherwise. */
