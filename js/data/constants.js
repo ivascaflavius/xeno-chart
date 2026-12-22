@@ -338,6 +338,9 @@ export const LIFE_FAMILIES = [
   },
 ];
 export const SIDE_ORIGIN_SCORE = 250;
+export const ALL_ORIGINS_SCORE = 400;
+// Each Origin found points toward the ones still missing, to within this many degrees.
+export const CRADLE_BEARING_DEG = 13;
 // What every carbon genome agrees on. These are true of every chart, and the
 // player uses them to cross stars off: see systems/origin.js.
 export const ORIGIN_PLANETS = 3;

@@ -114,3 +114,64 @@ export function play(seed, player = PLAYERS.careful, options = {}) {
 }
 
 export { getSystem, distanceLy, originProgress, bearings, candidates };
+
+/**
+ * Keeps a finished search going for the other Origins, by the old roads.
+ * The player tops up, takes a road, then follows the marked star or the wedge.
+ */
+export function playOn(run, player = PLAYERS.careful, maxJumps = 120) {
+  const { gs, save: s } = run;
+  const total = () => 1 + Object.keys(s.originsFound).length;
+  let guard = 0;
+  while (!s.gameOver && total() < 4 && s.stats.jumpsMade < maxJumps && guard++ < 260) {
+    if (s.pendingEvent) gs.answerEvent(gs.pendingEvent().choices.findIndex((c) => !c.cost));
+    while (pendingOffers(s)) { const o = gs.offer().find((u) => u.cost <= s.buffers.hydrogen); if (!o) break; gs.installUpgrade(o.key); }
+    const sys = gs.currentSystem();
+    for (let i = 0; i < 4 && !gs.isScanned() && s.resources.charge < gs.scanCost() && s.resources.fuel > 11 && !s.gameOver; i++) gs.drift();
+    if (!s.gameOver && !gs.isScanned()) gs.scan({ match: player.scan });
+    if (s.gameOver) break;
+    for (const p of sys.planets) if (gs.lifeVisible(p) && !s.sampledPlanets[p.id]) gs.sample(p);
+    if (gs.starAction()?.ok) gs.useStar();
+    if (gs.isScanned()) {
+      for (const p of sys.planets) {
+        while (!s.gameOver) { const v = gs.drillPreview(p); if (v.blocked || v.risk > player.drill) break; gs.drillPass(p); if (!s.drill) break; }
+        if (s.gameOver) break;
+        if (s.drill) gs.haulDrill();
+      }
+    }
+    if (s.gameOver) break;
+    if (gs.unchartedNearby().length > 1 && s.resources.charge >= 3) gs.survey();
+    for (let i = 0; i < 8 && !s.gameOver; i++) {
+      const low = (s.resources.fuel < 26 && s.buffers.ore > 1) || (s.resources.oxygen < 18 && (s.buffers.ice > 1 || s.buffers.water > 1)) || (s.resources.food < 16 && s.buffers.water > 1);
+      if (!low) break;
+      gs.drift();
+    }
+    if (s.gameOver) break;
+    const road = gs.roads().find((r) => r.canAfford);
+    if (road) { run.chasing = road.family; gs.takeRoad(road.family); continue; }
+    const left = gs.stillOutThere();
+    const q = left.find((x) => x.family === run.chasing) || left.find((x) => x.pinpointed) || left[0];
+    if (!q) break;
+    run.chasing = q.family;
+    const goal = q.pinpointed ? getSystem(gs.baseSeedInt, gs.originId(q.family)) : null;
+    const wedge = bearings(s, gs.baseSeedInt).find((b) => b.family === q.family);
+    let best = null;
+    for (const id of new Set([...Object.keys(s.discoveries), ...(goal ? [goal.id] : [])])) {
+      if (id === sys.id) continue;
+      const pv = gs.previewJump(id);
+      if (!pv.canAfford) continue;
+      const t = getSystem(gs.baseSeedInt, id);
+      const clues = gs.clues(id);
+      let v = (s.stats.systemsVisited.includes(id) ? -60 : 0) - pv.cost.fuel * 0.5 - (pv.fuelAfter < 5 ? 10 : 0) + (clues.includes('odd') ? 26 : 0) + (clues.includes('metals') ? 5 : 0) + (clues.includes('water') ? 4 : 0);
+      if (goal) v += (distanceLy(sys.pos, goal.pos) - distanceLy(t.pos, goal.pos)) * 2;
+      else if (wedge) v += Math.cos(Math.atan2(t.pos.y - wedge.pos.y, t.pos.x - wedge.pos.x) - wedge.angle) * 12;
+      if (goal && id === goal.id) v = 1e4;
+      if (!best || v > best.v) best = { id, v };
+    }
+    if (best) gs.jump(best.id);
+    else if (s.buffers.ore > 0.5) gs.drift();
+    else if (gs.canBurn()) gs.burnHydrogen();
+    else if (!gs.beacon().ok) gs.drift();
+  }
+  return { ...run, origins: total() };
+}

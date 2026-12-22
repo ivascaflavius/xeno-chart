@@ -140,7 +140,7 @@ export function pastRuns(runs, now = null) {
       const y = Y(h, b.r.score);
       g.fillStyle = hover?.r === b.r ? '#f3c979' : BRASS;
       g.beginPath(); g.roundRect(b.x, y, b.w, h - pad.b - y, [4, 4, 0, 0]); g.fill();
-      if (b.r.reason === 'origin') { g.fillStyle = MINT; g.beginPath(); g.arc(b.x + b.w / 2, y - 7, 3.5, 0, 7); g.fill(); }
+      if (b.r.won || b.r.reason === 'origin') { g.fillStyle = MINT; g.beginPath(); g.arc(b.x + b.w / 2, y - 7, 3.5, 0, 7); g.fill(); }
     }
     if (now !== null) {
       g.strokeStyle = INK; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(pad.l, Y(h, now)); g.lineTo(w - pad.r, Y(h, now)); g.stroke(); g.setLineDash([]);
@@ -150,7 +150,7 @@ export function pastRuns(runs, now = null) {
     if (list.length > 3) { const l = geo(w)[list.length - 1]; axisText(g, 'newest', l.x + l.w, h - 8, 'right'); }
   }, (x, y, w, h) => {
     const b = geo(w).find((q) => x >= q.x && x < q.x + q.slot);
-    return b && { r: b.r, x: b.x + b.w, y: Math.max(44, Y(h, b.r.score)), lines: [`${b.r.galaxy}: ${b.r.score.toLocaleString('en')}`, `${b.r.jumps} jumps, ${b.r.species} species`, { origin: 'Found the Origin', 'life-support': 'Life support failed', deadlock: 'Ran adrift' }[b.r.reason] || ''] };
+    return b && { r: b.r, x: b.x + b.w, y: Math.max(44, Y(h, b.r.score)), lines: [`${b.r.galaxy}: ${b.r.score.toLocaleString('en')}`, `${b.r.jumps} jumps, ${b.r.species} species`, b.r.origins > 1 ? `Found ${b.r.origins} of 4 Origins` : b.r.won ? 'Found the Origin' : { origin: 'Found the Origin', 'life-support': 'Life support failed', deadlock: 'Ran adrift' }[b.r.reason] || ''] };
   });
 }
 

@@ -2,6 +2,7 @@ import { EVENTS, FOLLOW_UPS, APPROACH } from '../data/events.js';
 import { EVENT_CHANCE, MODULES } from '../data/constants.js';
 import { rngFor } from '../procgen/prng.js';
 import { getAmount, addAmount, capFor } from './resources.js';
+import { hasPerk } from './perks.js';
 
 const THREAD_JUMPS = 3; // how long a thread rests before it can come back
 const THREAD_CHANCE = 0.55;
@@ -61,8 +62,9 @@ export function resolveChoice(save, baseSeedInt, pending, index) {
   };
   for (const [k, v] of Object.entries(choice.cost || {})) shift(k, -v);
   for (const [k, v] of Object.entries(outcome.fx)) if (k !== 'reveal' && k !== 'jam') shift(k, v);
-  if (outcome.fx.jam) save.moduleDisabled = { key: rng.pick(Object.keys(MODULES)), cyclesLeft: outcome.fx.jam };
+  const jammed = outcome.fx.jam && !hasPerk(save, 'polymer');
+  if (jammed) save.moduleDisabled = { key: rng.pick(Object.keys(MODULES)), cyclesLeft: outcome.fx.jam };
   return {
-    text: outcome.text, changes, reveal: outcome.fx.reveal || 0, jam: outcome.fx.jam ? MODULES[save.moduleDisabled.key].label : null,
+    text: outcome.text, changes, reveal: outcome.fx.reveal || 0, jam: jammed ? MODULES[save.moduleDisabled.key].label : null,
   };
 }

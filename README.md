@@ -28,7 +28,7 @@ A single-player space exploration game for phone, tablet and desktop. It is vani
 
 Nobody marks the Origin for you. It circles a living star, it has exactly three planets, and it lies within 126 light-years of where you set out. The rest you work out. In Relaxed mode the chart does it for you after three bearings.
 
-- **Four kinds of life, four Origins.** Silicon, mirror and polymer life each began somewhere else.
+- **Four kinds of life, four Origins.** Finding your own wins the run. The other three are out there too, and so is the reason there are four.
 - **A living galaxy.** 16 kinds of star, 13 kinds of planet and thousands of species, all from one seed and drawn with WebGL shaders.
 - **44 encounters**, some of which remember what you did.
 - **Stars worth a detour.** Slingshot round a black hole, set your clocks by a pulsar, skim fuel from a red giant, or take the long look from a star with no planets.

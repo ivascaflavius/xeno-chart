@@ -8,7 +8,7 @@ import {
 import { getAmount, capFor } from '../../systems/resources.js';
 import { pendingOffers } from '../../systems/upgrades.js';
 import {
-  originProgress, knownOrigins, allProgress, deduces, fitOf,
+  originProgress, knownOrigins, allProgress, deduces, fitOf, originsFound,
 } from '../../systems/origin.js';
 import { CLUES } from '../../systems/clues.js';
 import { commissionDef } from '../../systems/commissions.js';
@@ -26,7 +26,11 @@ import {
   ORIGIN_MAX_FROM_START_LY, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST,
 } from '../../data/constants.js';
 import { openTuner } from '../tuner.js';
-import { showSpecimen, showOrigin, showEvent } from '../moments.js';
+import {
+  showSpecimen, showOrigin, showEvent, stillOut,
+} from '../moments.js';
+import { shrugsOff } from '../../systems/hazards.js';
+import { QUESTION, FRAGMENTS, WHEREABOUTS } from '../../data/question.js';
 import {
   playScanCue, playJumpCue, playWarpSwell, playHarvestCue, playDrillCue, playCollapseCue, playDistressCue, playStinger,
 } from '../../audio/audioManager.js';
@@ -113,12 +117,25 @@ function questStrip(gs, stage) {
     const d = distanceLy(gs.currentSystem().pos, getSystem(gs.baseSeedInt, gs.originId()).pos);
     label = d < 0.5 ? 'You are at the Origin' : `Origin on your chart, ${d.toFixed(0)} ly away`;
   }
-  if (q.found) label = 'Origin sampled';
+  const found = originsFound(gs.save).length;
+  if (q.found) label = found === 4 ? 'All four Origins found' : `${found} of 4 Origins found`;
   const side = all.slice(1).filter((f) => f.count || f.found);
   return el('button', {
     className: `quest${q.pinpointed ? ' hot' : ''}`,
     type: 'button',
-    onClick: () => dialog((close) => [
+    onClick: () => dialog((close) => (found ? [
+      el('div', { className: 'title-row' }, [el('h2', { text: found === 4 ? 'All four, found' : QUESTION }), helpButton('others')]),
+      ...FRAGMENTS.slice(0, found).map((t) => para(t)),
+      found < 4 ? el('h3', { text: 'Still out there' }) : para('Four beginnings, one hand. Send the chart home from the menu whenever you are ready.', 'good'),
+      found < 4 ? stillOut(gs) : null,
+      q.found ? null : para(q.deduce ? `The carbon Origin, the one that wins the run, circles a living star with exactly three planets, within ${ORIGIN_MAX_FROM_START_LY} light-years of where you set out.` : 'The carbon Origin is the one that wins the run.', 'dim'),
+      found < 4 && gs.save.rules >= 4 ? para('The old roads start at every Origin you have found.', 'fine') : null,
+      commissionFact(gs.save),
+      el('div', { className: 'actions' }, [
+        found < 4 ? button('Show me the bearings', () => { close(); gs.focus('galaxy'); stage.wholeGalaxy(); }) : null,
+        button('Got it', close, { kind: 'primary' }),
+      ].filter(Boolean)),
+    ] : [
       el('div', { className: 'title-row' }, [el('h2', { text: 'Find the Origin' }), helpButton('goal')]),
       para('Every carbon-based species here, DNA or RNA, descends from one world. Find it to complete your chart.'),
       ...(q.deduce ? [
@@ -134,7 +151,7 @@ function questStrip(gs, stage) {
         button(q.deduce && q.bearings ? 'Show me the stars' : 'Show me the bearings', () => { close(); gs.focus('galaxy'); stage.showCandidates(); }),
         button('Got it', close, { kind: 'primary' }),
       ]),
-    ]),
+    ])),
   }, [
     el('span', { className: 'pips' }, Array.from({ length: q.needed }, (_, i) => el('i', { className: i < q.count ? 'on' : '' }))),
     el('span', { text: label }),
@@ -234,15 +251,15 @@ export function render(gs, stage, root) {
       if (r.quality === 'clean' && !r.auto) toast({ tier: 'notable', title: r.streak > 1 ? `Clean signal, ${r.streak} in a row` : 'Clean signal', body: `${CLEAN_SCAN_CHARGE_REFUND} charge and ${CLEAN_SCAN_HYDROGEN} hydrogen back, richer deposits, sharper bearings`, iconName: 'scan' });
       else if (r.quality === 'good' && !r.auto) toast({ tier: 'minor', title: 'Good signal', body: 'Bearings from here will be sharper', iconName: 'scan' });
       for (const f of r.finds) toast({ tier: f.rare ? 'notable' : 'minor', title: f.label, body: 'New in your codex', iconName: f.track === 'stellar' ? 'star' : 'planet' });
-      if (gs.currentSystem().isOrigin && deduces(save)) toast({ tier: 'rare', title: 'It is here', body: 'Every wedge, every sample, all of it points at this star', iconName: 'lineage' });
+      if (gs.currentSystem().originFamily && r.life) toast({ tier: 'rare', title: 'It is here', body: 'Every wedge, every sample, all of it points at this star', iconName: 'lineage' });
       else if (r.life) toast({ tier: 'rare', title: r.life === 1 ? 'Life signs' : `Life signs on ${r.life} worlds`, body: 'Look for the green mark', iconName: 'dna' });
       if (r.wormhole) toast({ tier: 'rare', title: 'Wormhole', body: 'At the edge of the system', iconName: 'wormhole' });
       if (r.finds.length || r.life) { playStinger(r.life ? 'rare' : 'minor'); vibrateForTier(r.life ? 'rare' : 'minor'); }
     });
   }
 
-  function jump(id, viaWormhole) {
-    const r = gs.jump(id, { viaWormhole });
+  function jump(id, viaWormhole, road = null) {
+    const r = road ? gs.takeRoad(road) : gs.jump(id, { viaWormhole });
     if (!r.ok) return;
     if (save.gameOver) return;
     playJumpCue();
@@ -251,7 +268,7 @@ export function render(gs, stage, root) {
     clearToasts();
     during((done) => stage.jump(r.fromPos, r.target, { onArrive: () => { root.classList.remove('warping'); again(); }, onDone: done }), () => {
       root.classList.remove('warping');
-      if (r.target.isOrigin && originProgress(save, gs.baseSeedInt).pinpointed) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
+      if (r.target.originFamily && !r.revisit && knownOrigins(save, gs.baseSeedInt).some((o) => o.family === r.target.originFamily)) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
       for (const f of r.finds) toast({ tier: f.rare ? 'notable' : 'minor', title: f.label, body: 'New in your codex', iconName: 'star' });
       if (save.pendingEvent) showEvent(gs, again);
       const offers = pendingOffers(save);
@@ -270,7 +287,7 @@ export function render(gs, stage, root) {
       if (!r.ok) return;
       playStinger(r.origin ? 'landmark' : 'rare');
       vibrateForTier(r.origin ? 'landmark' : 'rare');
-      if (r.origin && r.family === 'carbon') showOrigin(gs, r); else showSpecimen(r, again);
+      if (r.origin) showOrigin(gs, r, again); else showSpecimen(r, again);
     });
   }
 
@@ -432,7 +449,7 @@ export function render(gs, stage, root) {
     }
     return [
       head(known || isOrigin ? sys.name : 'Unknown star', sub, ['Clear', () => gs.focus('galaxy')]),
-      known && sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type], 'warn') : null,
+      known && sys.hazard && !shrugsOff(save) ? para(HAZARD_TEXT[sys.hazard.type], 'warn') : null,
       isOrigin ? null : fitRow(id),
       clueRow(id),
       el('dl', { className: 'facts' }, facts),
@@ -484,7 +501,7 @@ export function render(gs, stage, root) {
     return [
       head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}`, ['Back to chart', () => gs.focus('galaxy')]),
       alertNode(),
-      sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type].replace('jumping here costs', 'jumps to this system cost'), 'warn') : null,
+      sys.hazard && !shrugsOff(save) ? para(HAZARD_TEXT[sys.hazard.type].replace('jumping here costs', 'jumps to this system cost'), 'warn') : null,
       sys.star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
       el('dl', { className: 'facts' }, facts),
       starRow(),
@@ -495,6 +512,7 @@ export function render(gs, stage, root) {
       !quality && sys.planets.length ? para('Scan to learn what these worlds are made of, and whether anything lives here.')
         : sys.planets.length ? el('div', { className: 'planet-list' }, sys.planets.map((p) => planetRow(sys, p))) : para(sys.star.class === 'ROGUE' ? 'It drifts alone. Nothing to land on.' : 'No planets, so there is nothing to scan. The star is in your codex.', 'dim'),
       gs.wormholeKnownHere() ? wormholeRow(sys) : null,
+      roadRows(),
       el('div', { className: 'actions' }, [
         needScan ? lit(button(quality ? 'Scan again' : 'Scan system', () => openTuner(gs, scan), {
           kind: 'primary', iconName: 'closeScan', disabled: !canScan || locked, note: amounts({ charge: -cost }), title: canScan ? '' : 'Not enough charge. Drift and the reactor will make more.',
@@ -512,6 +530,20 @@ export function render(gs, stage, root) {
     return el('div', { className: 'star-row' }, [
       el('div', {}, [el('b', { text: a.label }), para(a.text, 'dim')]),
       button(a.button || (a.fix ? 'Sharpen' : 'Do it'), useStar, { disabled: !a.ok || locked, title: a.why, note: amounts({ ...Object.fromEntries(Object.entries(a.cost || {}).map(([k, v]) => [k, -v])), ...a.fx }) }),
+    ]);
+  }
+
+  /** The old roads, at an Origin you have found. */
+  function roadRows() {
+    const roads = gs.roads();
+    if (!roads.length) return null;
+    return el('div', { className: 'roads' }, [
+      el('b', { text: 'The old roads' }),
+      para('Whoever was here first left ways through. Each comes out a few jumps short of another beginning.', 'dim'),
+      ...roads.map((r) => el('div', { className: `road fam-${r.family}` }, [
+        el('span', {}, [el('b', { text: LIFE_NAMES[r.family] }), el('span', { className: 'dim', text: `${Math.round(r.distance)} ly, ${WHEREABOUTS[r.family].replace(' of where you set out', ' of home')}` })]),
+        button('Take it', () => jump(r.exitId, true, r.family), { disabled: !r.canAfford || locked, note: amounts({ fuel: -r.cost.fuel }) }),
+      ])),
     ]);
   }
 

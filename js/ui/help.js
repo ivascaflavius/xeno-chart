@@ -184,7 +184,7 @@ export const TOPICS = [
   },
   {
     key: 'others', title: 'Other kinds of life',
-    text: ['Silicon, mirror and polymer life each began somewhere else. Their wedges have their own colours, and two are enough for the chart to mark the spot. Finding all four Origins completes the chart.'],
+    text: ['Silicon, mirror and polymer life each began somewhere else. Their wedges have their own colours, and two are enough for the chart to mark the spot. ', 'Finding the carbon Origin wins the run, and nothing after that can undo it. Every Origin you find also gives the ship a lasting gift, points toward the others, and opens old roads that come out a few jumps short of them.', 'Together they answer a question the first one raises.'],
   },
   {
     key: 'refits', title: 'Upgrades and commissions',

@@ -30,12 +30,15 @@ import {
 import { currentOffer, hasUpgrade } from '../systems/upgrades.js';
 import { rollEvent, resolveChoice, eventById } from '../systems/events.js';
 import {
-  originProgress, score, isFound, genomeAge, deduces,
+  originProgress, score, isFound, genomeAge, deduces, originsFound, allFound, allProgress,
 } from '../systems/origin.js';
 import { cluesFor } from '../systems/clues.js';
 import {
   commissionOffer, canTakeCommission, updateCommission, commissionDef,
 } from '../systems/commissions.js';
+import { hasPerk } from '../systems/perks.js';
+import { roadsFrom } from '../systems/roads.js';
+import { FRAGMENTS, PERKS } from '../data/question.js';
 import { STAR_ACTIONS, LONG_LOOK } from '../data/starActions.js';
 import { mergeLifetime } from '../systems/records.js';
 import { setGalaxyModel } from '../procgen/shape.js';
@@ -86,6 +89,7 @@ export class GameState {
 
   /** Moves the camera between galaxy, system and planet. */
   focus(view, { systemId = null, planetId = null } = {}) {
+    if (systemId && !getSystem(this.baseSeedInt, systemId)) return;
     this.view = view;
     this.selectedSystemId = view === 'galaxy' ? systemId : null;
     this.selectedPlanetId = view === 'planet' ? planetId : null;
@@ -313,7 +317,7 @@ export class GameState {
     this.save.gameOverReason = reason;
     const { save } = this;
     this.global.runs.push({
-      galaxy: save.galaxyName, seed: save.seed, reason, score: score(save), jumps: save.stats.jumpsMade, systems: save.stats.systemsVisited.length, species: save.stats.lifeFound, ly: Math.round(save.stats.distanceTraveled), at: Date.now(),
+      galaxy: save.galaxyName, seed: save.seed, reason, origins: originsFound(save).length, won: save.originFound, score: score(save), jumps: save.stats.jumpsMade, systems: save.stats.systemsVisited.length, species: save.stats.lifeFound, ly: Math.round(save.stats.distanceTraveled), at: Date.now(),
     });
     this.global.runs.splice(0, this.global.runs.length - 60);
     this.persistGlobal();
@@ -487,7 +491,7 @@ export class GameState {
     const { save } = this;
     if (save.drill || !this.isScanned()) return null;
     const sim = JSON.parse(JSON.stringify({
-      upgrades: save.upgrades, resources: save.resources, buffers: save.buffers, mineralDepletion: save.mineralDepletion, sealedSites: save.sealedSites, scanQuality: save.scanQuality, rules: save.rules, drill: null,
+      upgrades: save.upgrades, resources: save.resources, buffers: save.buffers, mineralDepletion: save.mineralDepletion, sealedSites: save.sealedSites, scanQuality: save.scanQuality, rules: save.rules, originFound: save.originFound, originsFound: save.originsFound, drill: null,
     }));
     const sites = [];
     let passes = 0;
@@ -571,7 +575,7 @@ export class GameState {
       this.chart(stubs, sys.pos, def.reveal);
     }
     if (def.fix) save.pulsarFixes += 1;
-    if (def.jam) save.moduleDisabled = { key: def.jam[0], cyclesLeft: def.jam[1] };
+    if (def.jam && !hasPerk(save, 'polymer')) save.moduleDisabled = { key: def.jam[0], cyclesLeft: def.jam[1] };
     save.starsUsed[sys.id] = true;
     this.log('star', `${def.label} at ${sys.name}`, def.iconName, { systemId: sys.id, note: listAmounts(Object.fromEntries(Object.entries(changes).filter(([, v]) => v > 0))) || (def.fix ? 'Bearings sharpened' : ''), ...(ids.length ? { note: `Charted ${ids.length} new star${ids.length === 1 ? '' : 's'}` } : {}) });
     this.unlockAchievement('star-work');
@@ -649,7 +653,9 @@ export class GameState {
     let contact = null;
     if (life.stage === 'intelligent') {
       this.unlockAchievement('first-intelligent-life');
-      if (life.encounter === 'hostile') {
+      if (life.encounter === 'hostile' && hasPerk(save, 'polymer')) {
+        contact = { hostile: false, text: 'They want you gone. Whatever they did to the ship, it has already mended.' };
+      } else if (life.encounter === 'hostile') {
         disableModule(save, life.hostileModuleKey);
         contact = { hostile: true, text: `They want you gone. Your ${MODULES[life.hostileModuleKey].label.toLowerCase()} is offline for ${save.moduleDisabled.cyclesLeft} cycles.` };
       } else {
@@ -662,13 +668,16 @@ export class GameState {
       if (family === 'carbon') {
         if (deduces(save) && !this.save.arrivedKnowing) this.unlockAchievement('deduced');
         save.originFound = true;
+        save.stats.originJump = save.stats.jumpsMade;
         this.unlockAchievement('origin-found');
       } else {
         save.originsFound[family] = true;
         this.unlockAchievement('side-origin');
       }
       if (LIFE_FAMILIES.every((f) => isFound(save, f.key))) this.unlockAchievement('all-origins');
-      this.log('sample', `Found the Origin of ${LIFE_FAMILIES.find((f) => f.key === family).label.toLowerCase()}`, 'lineage', { systemId: sys.id, planetId: planet.id });
+      this.log('sample', `Found the Origin of ${LIFE_FAMILIES.find((f) => f.key === family).label.toLowerCase()}`, 'lineage', {
+        systemId: sys.id, planetId: planet.id, note: `${FRAGMENTS[originsFound(save).length - 1] || 'The four passages fit together.'}${save.rules >= 4 ? ` ${PERKS[family].label}: ${PERKS[family].effect}` : ''}`,
+      });
     }
     const after = originProgress(save, this.baseSeedInt, family);
     this.settle({ lifeSupport: false });
@@ -687,7 +696,19 @@ export class GameState {
     return { distance, cost, canAfford: canAffordJump(this.save, cost), fuelAfter: getAmount(this.save, 'fuel') - cost.fuel };
   }
 
-  jump(targetId, { viaWormhole = false } = {}) {
+  /** The old roads open from here: [{ family, exitId, cost, canAfford, distance }]. */
+  roads() { return roadsFrom(this.save, this.baseSeedInt, this.currentSystem()).map((r) => ({ ...r, ...this.previewJump(r.exitId, { viaWormhole: true }) })); }
+
+  /** Takes the old road toward a family's Origin. */
+  takeRoad(family) {
+    const road = this.roads().find((r) => r.family === family);
+    return road ? this.jump(road.exitId, { viaWormhole: true, road: true }) : { ok: false };
+  }
+
+  /** Every Origin still to find, with what is known about it. */
+  stillOutThere() { return allProgress(this.save, this.baseSeedInt).filter((q) => !q.found); }
+
+  jump(targetId, { viaWormhole = false, road = false } = {}) {
     const { save } = this;
     if (save.drill) this.haulDrill();
     const fromPos = this.currentSystem().pos;
@@ -698,15 +719,15 @@ export class GameState {
     const wasStranded = save.stranded;
     if (target.isOrigin) this.save.arrivedKnowing = originProgress(save, this.baseSeedInt).pinpointed;
     performJump(save, cost, distance, targetId, this.baseSeedInt);
-    if (viaWormhole) save.stats.wormholeJumps += 1;
+    if (viaWormhole) save.stats.wormholeJumps += road ? 0 : 1;
     else { save.stats.fuelSpent += cost.fuel; save.stats.lyByFuel += distance; }
     this.justJumped = true;
     const leg = { ly: distance, to: targetId };
-    if (viaWormhole) { if (!save.stats.longestWormhole || distance > save.stats.longestWormhole.ly) save.stats.longestWormhole = leg; } else if (!save.stats.longestJump || distance > save.stats.longestJump.ly) save.stats.longestJump = leg;
+    if (road) { /* the old roads are nobody's record */ } else if (viaWormhole) { if (!save.stats.longestWormhole || distance > save.stats.longestWormhole.ly) save.stats.longestWormhole = leg; } else if (!save.stats.longestJump || distance > save.stats.longestJump.ly) save.stats.longestJump = leg;
     if (!save.discoveries[targetId]) save.discoveries[targetId] = { tier: 'long' };
-    if (viaWormhole) this.unlockAchievement('first-wormhole-travel');
-    this.log('jump', `${viaWormhole ? 'Crossed a wormhole' : 'Jumped'} to ${target.name}`, viaWormhole ? 'wormhole' : 'rocket', { systemId: targetId });
-    if (firstVisit && !target.isOrigin && !save.gameOver) save.pendingEvent = rollEvent(save, this.baseSeedInt, targetId, distanceLy(target.pos, getSystem(this.baseSeedInt, this.originId()).pos));
+    if (viaWormhole && !road) this.unlockAchievement('first-wormhole-travel');
+    this.log('jump', `${road ? 'Took the old road' : viaWormhole ? 'Crossed a wormhole' : 'Jumped'} to ${target.name}`, viaWormhole ? 'wormhole' : 'rocket', { systemId: targetId });
+    if (firstVisit && !target.isOrigin && !save.gameOver) save.pendingEvent = rollEvent(save, this.baseSeedInt, targetId, save.originFound ? Infinity : distanceLy(target.pos, getSystem(this.baseSeedInt, this.originId()).pos));
     if (save.pendingEvent?.thread) this.unlockAchievement('old-friends');
     this.view = 'system';
     this.selectedSystemId = null;
@@ -716,7 +737,7 @@ export class GameState {
     // performJump already ran the clock; only the endings are left to settle.
     this.settle({ lifeSupport: false });
     return {
-      ok: true, fromPos, toPos: target.pos, target, finds,
+      ok: true, fromPos, toPos: target.pos, target, finds, revisit: !firstVisit,
     };
   }
 
@@ -778,7 +799,7 @@ export class GameState {
   }
 
   /** Ends a won run on the player's terms. */
-  finishRun() { this.endRun('origin'); }
+  finishRun() { this.endRun(allFound(this.save) ? 'convergence' : 'origin'); }
 
   originId(family = 'carbon') { return getOriginSystemId(this.baseSeedInt, family); }
 

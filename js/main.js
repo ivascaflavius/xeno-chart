@@ -88,7 +88,7 @@ function boot() {
     gs.justLaunched = false;
     if (screen === 'GAME_OVER' && gs.justEnded) {
       gs.justEnded = false;
-      if (gs.save.gameOverReason === 'origin') playStinger('landmark');
+      if (gs.save.originFound) playStinger('landmark');
       else { playGameOverCue(); vibrateGameOver(); }
     }
     mood();

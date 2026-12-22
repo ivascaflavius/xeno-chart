@@ -19,7 +19,8 @@ import { choices, button, dialog, amounts, liveCanvas } from '../components/kit.
 import { starPortrait, planetPortrait } from '../../render/thumbs.js';
 import { drawLife } from '../../render/lifeArt.js';
 import { zoneForIndex } from '../../procgen/habitability.js';
-import { score } from '../../systems/origin.js';
+import { score, originsFound } from '../../systems/origin.js';
+import { QUESTION, FRAGMENTS, TRUTH } from '../../data/question.js';
 import { routeMap, routeOf } from '../routeMap.js';
 import {
   STAR_LORE, PLANET_LORE, CHEM_LORE, STAGE_LORE, LIFE_ONE_IN,
@@ -203,7 +204,14 @@ function lineage(gs) {
     }
   }
   if (!sampled.length && !detected.length) return para('Sample life to start the family trees. Species that share a branch came from a common ancestor nearby.', 'dim');
+  const n = originsFound(save).length;
+  const story = n ? el('section', { className: 'fragment' }, [
+    el('b', { text: QUESTION }),
+    ...(n === 4 ? [...FRAGMENTS, ...TRUTH.text(getSystem(seed, save.stats.systemsVisited[0]).name), TRUTH.last] : FRAGMENTS.slice(0, n)).map((t) => para(t)),
+    n < 4 ? para(`${4 - n} more to find.`, 'dim') : null,
+  ]) : null;
   return [
+    story,
     para('Each kind of life has its own tree, rooted at the world where it began. Branches nearest the root lie closest to it. Dashed question marks are life you have detected but not sampled, and the trees fill in as you go.', 'dim'),
     ...LIFE_FAMILIES.map((f) => {
       const mine = (d) => familyOf(d.biochemistry) === f.key;
@@ -211,7 +219,7 @@ function lineage(gs) {
       const s2 = detected.filter(mine);
       return s1.length || s2.length || isFound(save, f.key) ? familyTree(gs, f, s1, s2) : null;
     }).filter(Boolean),
-  ];
+  ].filter(Boolean);
 }
 
 function recordList(entries, onPick) {
@@ -326,7 +334,7 @@ export function journalList(save, seed) {
   for (const e of save.journal) {
     if (e.type === 'jump') {
       stops.push(stop);
-      stop = { systemId: e.systemId, cycle: e.cycle, how: e.iconName === 'wormhole' ? `Arrived through a wormhole, cycle ${e.cycle}` : `Arrived on cycle ${e.cycle}`, entries: [] };
+      stop = { systemId: e.systemId, cycle: e.cycle, how: e.text.startsWith('Took the old road') ? `Arrived by the old road, cycle ${e.cycle}` : e.iconName === 'wormhole' ? `Arrived through a wormhole, cycle ${e.cycle}` : `Arrived on cycle ${e.cycle}`, entries: [] };
     } else stop.entries.push(e);
   }
   stops.push(stop);

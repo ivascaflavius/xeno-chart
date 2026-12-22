@@ -1,9 +1,11 @@
 import { UPGRADES } from '../data/upgrades.js';
 import { UPGRADE_MILESTONES } from '../data/constants.js';
 import { rngFor } from '../procgen/prng.js';
+import { hasPerk } from './perks.js';
 
 export const hasUpgrade = (save, key) => !!save?.upgrades?.includes(key);
 
+const TANKS = ['fuel', 'charge', 'oxygen', 'food'];
 const CAP_BONUS = {
   fuel: ['deep-tank', 12], charge: ['cell-bank', 14], oxygen: ['second-lung', 12], food: ['seed-vault', 12],
   ore: ['wide-hold', 12], ice: ['wide-hold', 12], water: ['wide-hold', 12], hydrogen: ['wide-hold', 12],
@@ -11,7 +13,8 @@ const CAP_BONUS = {
 
 export function capBonus(save, key) {
   const [upgrade, bonus] = CAP_BONUS[key] || [];
-  return hasUpgrade(save, upgrade) ? bonus : 0;
+  const mending = hasPerk(save, 'polymer') && TANKS.includes(key) ? 8 : 0;
+  return (hasUpgrade(save, upgrade) ? bonus : 0) + mending;
 }
 
 /** Offers earned by systems visited but not yet taken. */

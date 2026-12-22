@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import {
   newRun, play, PLAYERS, getSystem, distanceLy, originProgress, bearings, candidates,
 } from './headless.mjs';
-import { fitOf } from '../js/systems/origin.js';
+import { fitOf, score, allFound } from '../js/systems/origin.js';
+import { roadExit } from '../js/systems/roads.js';
+import { playOn } from './headless.mjs';
 import { veinPass } from '../js/systems/drill.js';
 import { planetStats } from '../js/procgen/stats.js';
 import { getSystemsInRadius } from '../js/procgen/galaxy.js';
@@ -195,6 +197,57 @@ test('every import points at a real file', () => {
   for (const f of walk('js')) {
     for (const [, target] of fs.readFileSync(path.join(root, f), 'utf8').matchAll(/from '(\.[^']+)'/g)) assert.ok(fs.existsSync(path.join(root, path.dirname(f), target)), `${f}: ${target}`);
   }
+});
+test('finding the Origin locks the win in', () => {
+  const { gs, save } = runs.find((r) => r.save.originFound);
+  const s = JSON.parse(JSON.stringify(save));
+  const before = score(s);
+  s.stats.jumpsMade += 30;
+  assert.equal(score(s), before);
+  assert.equal(s.stats.originJump, save.stats.originJump);
+  gs.adopt(JSON.parse(JSON.stringify(save)), 0);
+  const speed = gs.save.stats.originJump;
+  gs.save.resources = { fuel: 40, charge: 40, oxygen: 0.5, food: 30 };
+  gs.save.buffers = { ore: 0, ice: 0, water: 0, hydrogen: 0 };
+  gs.save.pendingEvent = null;
+  for (let i = 0; i < 12 && !gs.save.gameOver; i++) gs.drift();
+  assert.ok(gs.save.gameOver && gs.save.originFound && gs.save.stats.originJump === speed);
+  assert.ok(gs.global.runs.at(-1).won);
+});
+test('the old roads come out somewhere sensible on 150 charts', () => {
+  for (const seed of seeds(150, 'road')) {
+    const gs = newRun(seed);
+    for (const f of ['carbon', 'silicon', 'mirror', 'polymer']) {
+      const id = roadExit(gs.baseSeedInt, f);
+      assert.ok(id, `${seed} ${f}`);
+      const d = distanceLy(getSystem(gs.baseSeedInt, id).pos, getSystem(gs.baseSeedInt, gs.originId(f)).pos);
+      assert.ok(d >= 6 && d <= 80, `${seed} ${f} ${d}`);
+      assert.ok(!getSystem(gs.baseSeedInt, id).originFamily);
+    }
+  }
+});
+test('each Origin found points at the others, and two of them mark the rest', () => {
+  const gs = newRun('cradle');
+  const s = gs.save;
+  s.originsFound.silicon = true;
+  const at = (f) => originProgress(s, gs.baseSeedInt, f);
+  assert.equal(at('mirror').bearings, 1);
+  assert.ok(fitOf(s, gs.baseSeedInt, gs.originId()).fits);
+  s.originsFound.mirror = true;
+  assert.ok(at('polymer').pinpointed);
+  for (const b of bearings(s, gs.baseSeedInt)) {
+    const o = getSystem(gs.baseSeedInt, gs.originId(b.family)).pos;
+    const gap = Math.atan2(o.y - b.pos.y, o.x - b.pos.x) - b.angle;
+    assert.ok(Math.abs(Math.atan2(Math.sin(gap), Math.cos(gap))) <= b.spread + 1e-9);
+  }
+});
+test('the longer game can be finished', () => {
+  const won = seeds(24, 'on').map((x) => play(x)).filter((r) => r.save.originFound).map((r) => playOn(r));
+  const all = won.filter((r) => allFound(r.save));
+  assert.ok(all.length / won.length > 0.6, `${all.length} of ${won.length}`);
+  all[0].gs.save.gameOver = false;
+  all[0].gs.finishRun();
+  assert.equal(all[0].save.gameOverReason, 'convergence');
 });
 test('most sensible players find the Origin', () => {
   const won = runs.filter((r) => r.save.originFound).length / runs.length;

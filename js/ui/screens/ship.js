@@ -13,6 +13,8 @@ import {
 } from '../../data/constants.js';
 import { commissionDef } from '../../systems/commissions.js';
 import { helpButton } from '../help.js';
+import { hasPerk } from '../../systems/perks.js';
+import { PERKS } from '../../data/question.js';
 import { playStinger, playDistressCue } from '../../audio/audioManager.js';
 
 const store = (save, key) => {
@@ -80,6 +82,7 @@ export function render(gs, stage, root) {
         el('h2', { text: 'Fittings' }),
         el('ul', { className: 'fittings' }, [
           el('li', {}, [el('b', { text: `${cls.label} hull` }), el('span', { className: 'dim', text: cls.description })]),
+          ...Object.entries(PERKS).filter(([k]) => hasPerk(save, k)).map(([, p]) => el('li', { className: 'gift' }, [el('b', { text: p.label }), el('span', { className: 'dim', text: p.effect })])),
           ...save.upgrades.map((k) => UPGRADES.find((u) => u.key === k)).map((u) => el('li', {}, [el('b', { text: u.label }), el('span', { className: 'dim', text: u.effect })])),
         ]),
       ]),

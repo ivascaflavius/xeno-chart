@@ -11,7 +11,7 @@ import { isSupported as hapticsSupported } from '../../audio/hapticsManager.js';
 import { drawShip, hullHex } from '../../render/shipArt.js';
 import { generateShipName, generateGalaxyName } from '../../procgen/names.js';
 import { seedToInt } from '../../procgen/prng.js';
-import { score, originProgress } from '../../systems/origin.js';
+import { score, originProgress, allFound, originsFound } from '../../systems/origin.js';
 import { getSystem, distanceLy } from '../../procgen/galaxy.js';
 import { journalList, codexItems } from './logs.js';
 import { sharePicture } from '../../render/finaleArt.js';
@@ -186,19 +186,31 @@ export function paused(gs, stage, root) {
       button('How to play', () => gs.show('HELP'), { iconName: 'help' }),
       button('Settings', () => gs.show('SETTINGS'), { iconName: 'settings' }),
       link,
-      gs.save.originFound ? button('Send the chart home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
+      gs.save.originFound ? button(allFound(gs.save) ? 'Answer, and go home' : 'Send the chart home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
       button('Main menu', () => gs.show('MAIN_MENU'), { iconName: 'home' }),
     ]),
   ]));
 }
 
 const ENDINGS = {
+  convergence: (s) => ['Somebody answered', `${s.shipName} sends four trees home as one, and a reply to a very old question. Yes. Somebody is here.`],
   origin: (s) => ['You found where it began', `${s.shipName} sends its chart home. Somebody will spend a lifetime reading it.`],
   'life-support': (s) => [s.resources.oxygen <= 0 ? 'Out of air' : 'Out of food', `${s.resources.oxygen <= 0 ? 'Oxygen' : 'Food'} sat at zero for ${LIFE_SUPPORT_COUNTDOWN_CYCLES} cycles. ${s.resources.oxygen <= 0 ? 'Ice and water both make more, so keep some in the hold before drilling deep.' : 'Water makes more, so look for ocean and earth-like worlds.'}`],
   deadlock: () => ['Adrift', 'No fuel, no ore to refine and no beacons left. Next time, save a beacon and leave a system with enough fuel for two jumps.'],
 };
 
+/** A run that found the Origin is a win, however it ended. */
+function endingOf(save) {
+  const [title, text] = (ENDINGS[save.gameOverReason] || ENDINGS['life-support'])(save);
+  if (!save.originFound || ['origin', 'convergence'].includes(save.gameOverReason)) return [title, text];
+  const how = save.gameOverReason === 'deadlock' ? 'the fuel ran out' : save.resources.oxygen <= 0 ? 'the air ran out' : 'the food ran out';
+  return allFound(save)
+    ? ['Somebody answered', `${save.shipName} had already sent the reply when ${how}. It is still on its way.`]
+    : ['You found where it began', `The chart was already on its way home when ${how}, some way past the Origin. The find is safe.`];
+}
+
 function sideLine(save) {
+  if (allFound(save)) return para('All four Origins found, in one galaxy.', 'good');
   const found = LIFE_FAMILIES.filter((f) => f.key !== 'carbon' && save.originsFound?.[f.key]).map((f) => f.short.toLowerCase());
   if (!found.length) return null;
   return para(`You also found where ${found.join(' and ')} life began.`, 'good');
@@ -206,13 +218,13 @@ function sideLine(save) {
 
 export function gameOver(gs, stage, root) {
   const { save } = gs;
-  const [title, text] = (ENDINGS[save.gameOverReason] || ENDINGS['life-support'])(save);
+  const [title, text] = endingOf(save);
   const q = originProgress(save, gs.baseSeedInt);
   const total = score(save);
   const daily = save.dailyDate;
   const share = [
     daily ? `Xeno-Chart daily, ${prettyDate(daily)}` : `Xeno-Chart: ${save.galaxyName}`,
-    save.originFound ? `Found the Origin in ${save.stats.jumpsMade} jumps` : `${save.stats.systemsVisited.length} systems, ${q.bearings} bearings`,
+    save.originFound ? `Found the Origin in ${save.stats.originJump ?? save.stats.jumpsMade} jumps${originsFound(save).length > 1 ? `, and ${originsFound(save).length} of 4 in all` : ''}` : `${save.stats.systemsVisited.length} systems, ${q.bearings} bearings`,
     `Score ${total}`, linkFor(save.seed),
   ].join('\n');
   const originSys = getSystem(gs.baseSeedInt, gs.originId());
@@ -220,7 +232,7 @@ export function gameOver(gs, stage, root) {
   const found = ['stellar', 'planetary', 'biological'].reduce((n, t) => n + Object.keys(save.codex[t]).length, 0);
   const all = ['stellar', 'planetary', 'biological'].reduce((n, t) => n + codexItems(t).length, 0);
   const shareBtn = button('Copy result', () => copyText(share, shareBtn), { iconName: 'copy' });
-  root.replaceChildren(el('section', { className: `page ending ${save.gameOverReason === 'origin' ? 'won' : ''}` }, [
+  root.replaceChildren(el('section', { className: `page ending ${save.originFound ? 'won' : ''}` }, [
     el('header', {}, [el('h1', { text: title }), para(text), el('p', { className: 'score' }, [el('span', { text: 'Score' }), el('b', { text: total.toLocaleString('en') })])]),
     el('div', { className: 'page-body' }, tabs([['run', 'This run'], ['journal', 'Journal']], (k) => (k === 'journal' ? journalList(save, gs.baseSeedInt) : [
       el('dl', { className: 'facts two' }, [
@@ -240,7 +252,7 @@ export function gameOver(gs, stage, root) {
         seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
       })),
       button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),
-      shareBtn, button('Save picture', () => sharePicture(save), { iconName: 'exportIcon' }), button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
+      shareBtn, button('Save picture', () => sharePicture(save, getSystem(gs.baseSeedInt, save.stats.systemsVisited[0]).name), { iconName: 'exportIcon' }), button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
     ]),
   ]));
 }

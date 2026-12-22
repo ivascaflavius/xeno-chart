@@ -33,7 +33,7 @@ export function createEmptySave() {
     lifeSupportCountdown: null,
     degradedLevel: 0,
     gameOver: false,
-    // null | 'life-support' | 'deadlock' | 'origin' — which ending applies once gameOver is true.
+    // null | 'life-support' | 'deadlock' | 'origin' | 'convergence' (all four Origins) — which ending applies once gameOver is true.
     gameOverReason: null,
     // Set once the Origin is sampled; the run can still continue afterwards.
     originFound: false,
@@ -90,6 +90,8 @@ export function createEmptySave() {
       drillPasses: 0,
       collapses: 0,
       expectedCollapses: 0,
+      // Jumps made when the carbon Origin was sampled. The speed bonus is fixed there.
+      originJump: null,
     },
     // systemId -> { tier: 'detected' | 'long' | 'close' }
     discoveries: {},
@@ -161,6 +163,7 @@ export function normalizeSave(save) {
     if (save[k] === undefined || (save[k] === null && v !== null)) save[k] = v;
   }
   save.stats = { ...empty.stats, ...save.stats };
+  if (save.originFound && save.stats.originJump === null) save.stats.originJump = save.stats.jumpsMade;
   save.buffers = { ...empty.buffers, ...save.buffers };
   save.codex = { ...empty.codex, ...save.codex };
   // Systems scanned before tuning existed count as good scans.

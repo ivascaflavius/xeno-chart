@@ -575,3 +575,30 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .btn.stacked, .stack > .btn { flex-direction: column; justify-content: center; gap: .15rem; min-height: 56px; padding-inline: .7rem; }
 .btn.stacked .amounts, .stack > .btn .amounts { flex-wrap: nowrap; gap: .5rem; }
 .star-row > div { flex-basis: 100%; }
+
+/* --- Origins, and what comes after the first --- */
+.dialog h3 { font: 400 1.25rem var(--display); }
+.specimen.origin { align-items: start; }
+.specimen.origin .specimen-art { position: sticky; top: 0; }
+.locked-in { color: var(--bio); }
+.fragment { display: grid; gap: .4rem; padding: .8rem .9rem; background: rgba(227, 179, 91, .09); border-left: 3px solid var(--brass); }
+.fragment > b { font: 400 1.2rem var(--display); color: var(--brass); }
+.perk { padding: .7rem .9rem; background: rgba(111, 240, 192, .08); border-left: 3px solid var(--bio); }
+.gift b { color: var(--bio); }
+.still-out { display: grid; gap: .1rem; }
+.still-out li { display: flex; align-items: center; gap: .7rem; padding: .4rem 0; border-bottom: 1px solid var(--hair); }
+.still-out i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--fam); box-shadow: 0 0 8px var(--fam); }
+.still-out li > span:nth-child(2) { flex: 1; display: grid; line-height: 1.3; }
+.still-out .dim, .road .dim { font-size: .88rem; }
+.still-out .num { font-size: .9rem; white-space: nowrap; }
+.roads { display: grid; gap: .5rem; padding: .7rem .8rem; background: rgba(155, 120, 255, .13); border-left: 3px solid #b98cff; }
+.roads > p { font-size: .9rem; }
+.road { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-top: .5rem; border-top: 1px solid var(--hair); }
+.road > span { display: grid; line-height: 1.3; }
+.road b { color: var(--fam, var(--bio)); }
+.road .btn b { color: inherit; }
+.road .btn { flex: none; }
+@media (min-width: 700px) { .specimen-art.tall { height: min(66dvh, 480px); } .specimen.origin { width: min(100%, 940px); } }
+@media (max-width: 699px) { .specimen.origin .specimen-art { position: static; height: min(34dvh, 280px); } }
+/* the choice stays in reach however long the story above it runs */
+.specimen.origin .actions { position: sticky; bottom: -18px; z-index: 1; margin: 0 -.4rem; padding: .9rem .4rem; background: linear-gradient(rgba(5, 8, 23, 0), #050817 .8rem); }

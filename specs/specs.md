@@ -44,6 +44,24 @@ hole use half the fuel. Pulsars narrow every bearing by 30%, three times at most
 it on arrival, free. A living one offers the long look once: 10 charge, and every
 star within `LONG_LOOK_LY` (26) charted.
 
+**After the Origin.** Finding the carbon Origin is the win. `stats.originJump`
+fixes the speed bonus at that moment, and a run that later ends badly still ends
+as a win (`endingOf`). What follows is optional and works in any order:
+
+- *The question.* `data/question.js`: each Origin found adds a fragment to "Why
+  did life begin four times?". The fourth shows the truth, with all four trees
+  joined to the starting star, and a true ending (`gameOverReason: 'convergence'`).
+  Nothing hints at this before the first find. It is worth `ALL_ORIGINS_SCORE` (400).
+- *Gifts (r4).* `systems/perks.js`, one lasting perk per family for the run.
+- *Bearings (r4).* An Origin found gives one bearing on each of the others, so
+  two found mark the rest.
+- *The old roads (r4).* `systems/roads.js`: from any Origin found, a crossing to
+  a safe system 34 to 52 ly from each one still missing, for the price of a
+  wormhole. They do not count as wormholes for records or commissions.
+
+Simulated careful players who play on find all four about 85% of the time, in
+about 25 jumps in all.
+
 **Finished runs.** The Codex opens from the ending and from Saves, read-only.
 
 **Encounters.** Most free gains now cost something. Eleven follow-ups

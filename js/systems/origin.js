@@ -4,10 +4,11 @@ import {
 import { originIdFor, familyOf } from '../procgen/origins.js';
 import { rngFor } from '../procgen/prng.js';
 import {
-  BEARING_SPREAD_DEG, LIFE_FAMILIES, TUNED_SPREAD, SIDE_ORIGIN_SCORE, GENOME_AGES, ORIGIN_PLANETS,
+  BEARING_SPREAD_DEG, LIFE_FAMILIES, TUNED_SPREAD, SIDE_ORIGIN_SCORE, ALL_ORIGINS_SCORE, CRADLE_BEARING_DEG, GENOME_AGES, ORIGIN_PLANETS,
   ORIGIN_MAX_FROM_START_LY, PULSAR_FIX_SPREAD, HOME_GLOW_LY,
 } from '../data/constants.js';
 import { hasUpgrade } from './upgrades.js';
+import { hasPerk } from './perks.js';
 import { commissionScore } from './commissions.js';
 
 // Every family of life traces back to its own Origin. Each sample gives a
@@ -64,6 +65,28 @@ export function bearings(save, baseSeedInt) {
       near: age ? age.near : 0,
       far: age ? age.far : 155,
     });
+  }
+  // An Origin, once found, points toward each of the others.
+  for (const from of LIFE_FAMILIES.filter((f) => hasPerk(save, f.key))) {
+    const pos = getSystem(baseSeedInt, originIdFor(baseSeedInt, from.key)).pos;
+    for (const to of LIFE_FAMILIES.filter((f) => !hasPerk(save, f.key))) {
+      const origin = getSystem(baseSeedInt, originIdFor(baseSeedInt, to.key)).pos;
+      const spread = (CRADLE_BEARING_DEG * Math.PI) / 180;
+      const wobble = (rngFor(baseSeedInt, from.key, to.key, 'cradle').float() * 2 - 1) * 0.8;
+      out.push({
+        planetId: `cradle:${from.key}:${to.key}`,
+        systemId: originIdFor(baseSeedInt, from.key),
+        family: to.key,
+        color: to.color,
+        pos,
+        angle: Math.atan2(origin.y - pos.y, origin.x - pos.x) + wobble * spread,
+        spread,
+        species: from.first,
+        age: null,
+        near: 0,
+        far: distanceLy(pos, origin) * 1.35,
+      });
+    }
   }
   return out;
 }
@@ -147,10 +170,18 @@ export const knownOrigins = (save, baseSeedInt) => LIFE_FAMILIES
   .map((f) => ({ family: f.key, color: f.color, label: f.short, id: knownOriginId(save, baseSeedInt, f.key) }))
   .filter((o) => o.id);
 
-/** 0..1: how close the ship is to the carbon Origin, felt only over the last stretch and once a bearing is in. */
+export const originsFound = (save) => LIFE_FAMILIES.filter((f) => isFound(save, f.key));
+export const allFound = (save) => originsFound(save).length === LIFE_FAMILIES.length;
+
+/** 0..1: how close the ship is to an Origin still to be found, felt only over the last stretch and once a bearing is in. */
 export function nearness(save, baseSeedInt) {
   if (save.rules < 4 || !Object.keys(save.lifeDiscoveries).length) return 0;
-  const d = distanceLy(getSystem(baseSeedInt, save.position.systemId).pos, getSystem(baseSeedInt, originIdFor(baseSeedInt, 'carbon')).pos);
+  // Carbon calls from the start. The others join in once a first one is found.
+  const any = originsFound(save).length > 0;
+  const here = getSystem(baseSeedInt, save.position.systemId).pos;
+  const calling = LIFE_FAMILIES.filter((f) => !isFound(save, f.key) && (f.key === 'carbon' || any));
+  if (!calling.length) return 0;
+  const d = Math.min(...calling.map((f) => distanceLy(here, getSystem(baseSeedInt, originIdFor(baseSeedInt, f.key)).pos)));
   return Math.max(0, 1 - d / HOME_GLOW_LY);
 }
 
@@ -161,6 +192,7 @@ export function score(save) {
     + Object.values(save.scanQuality).filter((q) => q === 'clean').length * 5
     + (save.stats.bestStreak || 0) * 10
     + side * SIDE_ORIGIN_SCORE
+    + (allFound(save) ? ALL_ORIGINS_SCORE : 0)
     + commissionScore(save)
-    + (save.originFound ? 300 + Math.max(0, 300 - save.stats.jumpsMade * 5) : 0);
+    + (save.originFound ? 300 + Math.max(0, 300 - (save.stats.originJump ?? save.stats.jumpsMade) * 5) : 0);
 }

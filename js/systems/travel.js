@@ -15,6 +15,8 @@ import {
 import { getAmount, addAmount, updateLifeSupport } from './resources.js';
 import { hasUpgrade } from './upgrades.js';
 import { runModules } from './modules.js';
+import { hasPerk } from './perks.js';
+import { roadsFrom } from './roads.js';
 import { scanRangeMultiplier, jumpFuelMultiplier } from './hazards.js';
 import { getSystem, getSystemsInRadius, distanceLy } from '../procgen/galaxy.js';
 
@@ -24,7 +26,7 @@ function shipClassFor(save) {
 }
 
 export function jumpCostMultiplier(save) {
-  return Math.pow(RELAXED_PENALTY.jumpCostMultiplier, save.degradedLevel || 0) * shipClassFor(save).fuelCostMultiplier;
+  return Math.pow(RELAXED_PENALTY.jumpCostMultiplier, save.degradedLevel || 0) * shipClassFor(save).fuelCostMultiplier * (hasPerk(save, 'mirror') ? 0.75 : 1);
 }
 
 /**
@@ -39,7 +41,7 @@ export function effectiveSensorRange(save, currentHazard) {
 }
 
 function jumpLifeSupport(save, distanceLy = 0) {
-  const saved = hasUpgrade(save, 'slow-breath') ? 1 : 0;
+  const saved = (hasUpgrade(save, 'slow-breath') ? 1 : 0) + (hasPerk(save, 'carbon') ? 1 : 0);
   const ly = save.rules >= 4 ? distanceLy : 0;
   return {
     oxygen: JUMP_OXYGEN_DRAW - saved + Math.round(ly * JUMP_OXYGEN_PER_LY),
@@ -109,6 +111,7 @@ function candidateJumpFuelCosts(save, baseSeedInt) {
   ids.delete(currentSys.id);
 
   const costs = [];
+  for (const r of roadsFrom(save, baseSeedInt, currentSys)) costs.push(computeWormholeJumpCost(save, getSystem(baseSeedInt, r.exitId).hazard).fuel);
   if (currentSys.wormholeTo && wormholeKnown(save, currentSys)) {
     const target = getSystem(baseSeedInt, currentSys.wormholeTo);
     if (target) costs.push(computeWormholeJumpCost(save, target.hazard).fuel);

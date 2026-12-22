@@ -3,6 +3,7 @@ import {
 } from '../data/constants.js';
 import { capFor, getAmount, addAmount } from './resources.js';
 import { hasUpgrade } from './upgrades.js';
+import { hasPerk } from './perks.js';
 import { rngFor } from '../procgen/prng.js';
 
 // Push-your-luck drilling. Passes fill a hopper; nothing is yours until you
@@ -45,7 +46,7 @@ export function previewPass(save, planet, { gentle = false, seed = null } = {}) 
     if (g > 0.05) gain[m] = g;
   }
   // The first system's ground is soft: three safe passes while the player learns the gamble.
-  const risk = gentle && pass < 3 ? 0 : (DRILL_RISK[Math.min(pass, DRILL_RISK.length - 1)] + (vein ? VEIN_EXTRA_RISK : 0)) * (hasUpgrade(save, 'diamond-bit') ? 0.6 : 1);
+  const risk = gentle && pass < 3 ? 0 : (DRILL_RISK[Math.min(pass, DRILL_RISK.length - 1)] + (vein ? VEIN_EXTRA_RISK : 0)) * (hasUpgrade(save, 'diamond-bit') ? 0.6 : 1) * (hasPerk(save, 'silicon') ? 0.75 : 1);
 
   let blocked = null;
   if (save.sealedSites[planet.id] === 'collapsed') blocked = 'That site is closed after the accident.';

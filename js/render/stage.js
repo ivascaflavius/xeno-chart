@@ -1856,6 +1856,8 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     showFlight({ launch = false } = {}) {
       if (scene === 'flight' && !launch) return;
       scene = 'flight';
+      hits = []; // nothing from the last galaxy can be tapped in this one
+      hover = null;
       warp = null;
       surveyFx = null;
       scanFx = null;

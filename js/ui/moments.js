@@ -3,7 +3,13 @@ import { el } from './components/dom.js';
 import { button, dialog, para, liveCanvas, amounts } from './components/kit.js';
 import { drawLife, chemColor } from '../render/lifeArt.js';
 import { canAffordChoice } from '../systems/events.js';
-import { drawTree, sharePicture } from '../render/finaleArt.js';
+import { drawTree, drawConvergence, sharePicture } from '../render/finaleArt.js';
+import { getSystem } from '../procgen/galaxy.js';
+import { LIFE_FAMILIES } from '../data/constants.js';
+import { originsFound, allFound } from '../systems/origin.js';
+import {
+  QUESTION, FRAGMENTS, TRUTH, PERKS, WHEREABOUTS,
+} from '../data/question.js';
 
 const FAMILY_NAME = {
   carbon: 'carbon', silicon: 'silicon', mirror: 'mirror', polymer: 'polymer',
@@ -30,8 +36,7 @@ export function showSpecimen(result, onClose) {
   const carbon = result.family === 'carbon';
   const target = carbon ? 'the Origin' : `the origin of ${FAMILY_NAME[result.family]} life`;
   let quest = null;
-  if (result.origin) quest = `This is where ${FAMILY_NAME[result.family]} life began. One of the four Origins found.`;
-  else if (result.deduce && carbon && result.gainedBearing) {
+  if (result.deduce && carbon && result.gainedBearing) {
     const where = result.age?.key === 'ancient' ? `The genome is ancient: home is within ${result.age.far} light-years of here.` : `The genome is young: home is at least ${result.age.near} light-years from here.`;
     const left = result.pinpointed ? 'Only one star fits. The Origin is on your chart.' : result.wasLeft ? `${result.left} of ${result.wasLeft} stars still fit.` : `${result.left} stars could be the Origin.`;
     quest = `${where} ${left}`;
@@ -71,28 +76,75 @@ export function showSpecimen(result, onClose) {
   ], { className: 'specimen', dismissable: false });
 }
 
-export function showOrigin(gs, result) {
+/** The name of the star this run set out from. */
+const homeOf = (gs) => getSystem(gs.baseSeedInt, gs.save.stats.systemsVisited[0]).name;
+
+/** The Origins still to find, and what is known of each. */
+export function stillOut(gs) {
+  const marks = gs.stillOutThere();
+  return el('ul', { className: 'still-out' }, marks.map((q) => {
+    const f = LIFE_FAMILIES.find((x) => x.key === q.family);
+    const known = q.pinpointed ? 'On your chart' : q.deduce && q.bearings ? `${q.left} star${q.left === 1 ? '' : 's'} left` : `${q.bearings} of ${q.needed} bearings`;
+    return el('li', { style: `--fam:${f.color}` }, [el('i'), el('span', {}, [el('b', { text: f.label }), el('span', { className: 'dim', text: `Began ${WHEREABOUTS[f.key]}` })]), el('span', { className: 'num', text: known })]);
+  }));
+}
+
+/** An Origin found. The first is a win; each one after it adds to a longer story. */
+export function showOrigin(gs, result, onDone) {
+  const { save } = gs;
+  if (allFound(save)) { showConvergence(gs, onDone); return; }
+  const n = originsFound(save).length;
+  const family = LIFE_FAMILIES.find((f) => f.key === result.family);
+  const carbon = family.key === 'carbon';
+  const rgb = [1, 3, 5].map((i) => parseInt(family.color.slice(i, i + 2), 16)).join(',');
+  dialog((close) => {
+    const stay = () => { close(); onDone?.(); };
+    return [
+      liveCanvas('specimen-art', (g, w, h, t) => {
+        const R = Math.min(w, h) * 0.5;
+        const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, R * 1.6);
+        gr.addColorStop(0, `rgba(${rgb},.22)`);
+        gr.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = gr;
+        g.fillRect(0, 0, w, h);
+        if (carbon) drawTree(g, w / 2, h / 2, R * 0.88, save, t);
+        else drawLife(g, w / 2, h / 2, R * 0.86 * (0.3 + 0.7 * (1 - (1 - Math.min(1, t / 2)) ** 3)), result.life, t);
+      }),
+      el('div', { className: 'specimen-text' }, [
+        el('h2', { text: family.first }),
+        para(carbon ? 'The first living thing of your own kind. Everything you sampled on the way here, and everything that ever wondered about it, is a branch of this one tree.' : `Where ${family.label.toLowerCase()} began. Its chemistry owes nothing to yours.`),
+        carbon ? el('p', { className: 'locked-in' }, [el('b', { text: `Found in ${save.stats.originJump} jumps. ` }), 'The win is yours, and nothing that happens next can take it back.']) : null,
+        el('div', { className: 'fragment' }, [el('b', { text: QUESTION }), para(FRAGMENTS[n - 1])]),
+        save.rules >= 4 ? el('div', { className: 'perk' }, [el('b', { text: PERKS[family.key].label }), para(PERKS[family.key].effect, 'dim')]) : null,
+        el('h3', { text: 'Still out there' }),
+        stillOut(gs),
+        save.rules >= 4 ? para('Old roads lead from this star to within a few jumps of each. You will find them on the system card.', 'fine') : null,
+        el('div', { className: 'actions' }, [
+          button('Keep exploring', stay, { kind: save.originFound ? '' : 'primary' }),
+          save.originFound ? button('Send the chart home', () => { close(); gs.finishRun(); }, { kind: 'primary' }) : null,
+        ].filter(Boolean)),
+        save.originFound ? button('Save picture', () => sharePicture(save, homeOf(gs)), { kind: 'quiet', iconName: 'exportIcon' }) : null,
+      ].filter(Boolean)),
+    ];
+  }, { className: 'specimen origin', dismissable: false });
+}
+
+/** All four found: what the passages were for. */
+export function showConvergence(gs, onDone) {
+  const home = homeOf(gs);
   dialog((close) => [
-    liveCanvas('specimen-art', (g, w, h, t) => {
-      const R = Math.min(w, h) * 0.5;
-      const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, R * 1.6);
-      gr.addColorStop(0, 'rgba(111,240,192,.22)');
-      gr.addColorStop(1, 'rgba(111,240,192,0)');
-      g.fillStyle = gr;
-      g.fillRect(0, 0, w, h);
-      drawTree(g, w / 2, h / 2, R * 0.88, gs.save, t);
-    }),
+    liveCanvas('specimen-art tall', (g, w, h, t) => drawConvergence(g, w / 2, h / 2, Math.min(w, h) * 0.5, gs.save, t, { home })),
     el('div', { className: 'specimen-text' }, [
-      el('h2', { text: 'Vita prima' }),
-      para('The first living thing. Everything you sampled on the way here, and everything that ever wondered about it, is a branch of this one tree.'),
-      para(`${gs.save.stats.jumpsMade} jumps, ${gs.save.stats.lifeFound} species, one answer.`, 'good strong'),
+      el('h2', { text: TRUTH.title }),
+      ...TRUTH.text(home).map((p) => para(p)),
+      para(TRUTH.last, 'good strong'),
       el('div', { className: 'actions' }, [
-        button('Keep exploring', close),
-        button('Save picture', () => sharePicture(gs.save), { iconName: 'exportIcon' }),
-        button('Send the chart home', () => { close(); gs.finishRun(); }, { kind: 'primary' }),
+        button('Keep exploring', () => { close(); onDone?.(); }),
+        button('Answer', () => { close(); gs.finishRun(); }, { kind: 'primary' }),
       ]),
+      button('Save picture', () => sharePicture(gs.save, home), { kind: 'quiet', iconName: 'exportIcon' }),
     ]),
-  ], { className: 'specimen origin', dismissable: false });
+  ], { className: 'specimen origin convergence', dismissable: false });
 }
 
 /** An encounter. Costs are shown up front; gambles say that they are gambles. */
