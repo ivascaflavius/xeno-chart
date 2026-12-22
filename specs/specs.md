@@ -33,8 +33,9 @@ the seed. An open green ring marks a hint of life on the chart.
 **Economy (r4).** Jumps cost 1 more oxygen per 7 ly and 1 more food per 12 ly,
 and fuel per light-year doubles past `LONG_JUMP_LY` (14). Five hydrogen burns
 into five fuel; four repairs a module. "Fill the hold" (`planFill`, `fillHold`)
-works every site in a system with passes at or under 8% risk, under the same
-rules as by hand. 22% of sites hide a rich vein on pass 3-5: 2.2 times the
+works sites with passes at or under 8% risk, under the same rules as by hand,
+going round until no site is worth 5 units or oxygen reaches 9. The plan runs the
+modules as it goes, so the button shows what one tap really brings. 22% of sites hide a rich vein on pass 3-5: 2.2 times the
 yield, 12 points more risk.
 
 **Special stars (r4).** `data/starActions.js`, once per star. Jumps from a black

@@ -12,7 +12,7 @@ import {
   BASE_SENSOR_RANGE_LY, STARTING_RESOURCES, STARTING_BUFFERS, LONG_RANGE_SCAN_CHARGE_COST,
   CLOSE_RANGE_SCAN_CHARGE_COST, STAR_CLASSES, PLANET_CLASSES, ACHIEVEMENTS, MODULES, SAVE_SLOT_COUNT,
   DISTRESS_BEACON_MAX_USES, DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, DRILL_OXYGEN_DRAW,
-  BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST, PULSAR_FIX_MAX, FILL_MAX_RISK, FILL_OXYGEN_FLOOR,
+  BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST, PULSAR_FIX_MAX, FILL_MAX_RISK, FILL_OXYGEN_FLOOR, FILL_MIN_HAUL,
   SCAN_GOOD_MATCH, SCAN_CLEAN_MATCH, CLEAN_SCAN_CHARGE_REFUND, AUTO_TUNE_EXTRA_CHARGE, CLEAN_SCAN_HYDROGEN, LIFE_FAMILIES,
 } from '../data/constants.js';
 import {
@@ -51,6 +51,8 @@ const STAR_ACHIEVEMENTS = {
 };
 
 export const listAmounts = (o) => Object.entries(o).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ');
+
+const total = (map) => Object.values(map).reduce((a, b) => a + b, 0);
 
 export class GameState {
   constructor() {
@@ -484,58 +486,76 @@ export class GameState {
   }
 
   /**
-   * Which sites "fill the hold" would work: every deposit with room for it, using
-   * only passes that are safe or nearly so, while there is air to spare.
+   * Which sites "fill the hold" would work, using only passes that are safe or
+   * nearly so. The modules run while the rig does, which frees up room, so it
+   * keeps going round until no unworked site is worth the trip or air runs low.
    */
   planFill() {
     const { save } = this;
     if (save.drill || !this.isScanned()) return null;
+    const {
+      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled,
+    } = save;
     const sim = JSON.parse(JSON.stringify({
-      upgrades: save.upgrades, resources: save.resources, buffers: save.buffers, mineralDepletion: save.mineralDepletion, sealedSites: save.sealedSites, scanQuality: save.scanQuality, rules: save.rules, originFound: save.originFound, originsFound: save.originsFound, drill: null,
+      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled, drill: null,
     }));
+    const { planets } = this.currentSystem();
     const sites = [];
-    let passes = 0;
     const gain = {};
-    for (const planet of this.currentSystem().planets) {
-      let n = 0;
-      const got = {};
-      while (save.resources.oxygen - passes - n > FILL_OXYGEN_FLOOR) {
-        const v = previewPass(sim, planet, { ...this.drillOptions(), seed: this.baseSeedInt });
-        const worth = Object.values(v.gain).reduce((a, b) => a + b, 0);
-        if (v.blocked || v.risk > FILL_MAX_RISK || worth < 2) break;
-        if (!sim.drill) sim.drill = { planetId: planet.id, pass: 0, hopper: {} };
-        for (const [m, g] of Object.entries(v.gain)) { sim.drill.hopper[m] = (sim.drill.hopper[m] || 0) + g; got[m] = (got[m] || 0) + g; }
-        sim.drill.pass += 1;
-        n += 1;
+    let passes = 0;
+    for (let found = true; found;) {
+      found = false;
+      for (const planet of planets) {
+        const trial = JSON.parse(JSON.stringify(sim));
+        let n = 0;
+        while (trial.resources.oxygen - DRILL_OXYGEN_DRAW >= FILL_OXYGEN_FLOOR) {
+          const v = previewPass(trial, planet, { ...this.drillOptions(), seed: this.baseSeedInt });
+          if (v.blocked || v.risk > FILL_MAX_RISK || total(v.gain) < 2) break;
+          if (!trial.drill) trial.drill = { planetId: planet.id, pass: 0, hopper: {} };
+          for (const [m, g] of Object.entries(v.gain)) trial.drill.hopper[m] = (trial.drill.hopper[m] || 0) + g;
+          trial.drill.pass += 1;
+          n += 1;
+          addAmount(trial, 'oxygen', -DRILL_OXYGEN_DRAW);
+          runModules(trial, 1);
+        }
+        const { hauled } = haul(trial);
+        // Working a site closes it, so don't spend one on scraps.
+        if (total(hauled) < FILL_MIN_HAUL) continue;
+        Object.assign(sim, trial);
+        for (const [m, g] of Object.entries(hauled)) gain[m] = (gain[m] || 0) + g;
+        sites.push({ planet, passes: n });
+        passes += n;
+        found = true;
       }
-      sim.drill = null;
-      if (!n) continue;
-      for (const [m, g] of Object.entries(got)) { sim.buffers[m] += g; gain[m] = (gain[m] || 0) + g; }
-      sites.push({ planet, passes: n });
-      passes += n;
     }
     return sites.length ? { sites, passes, gain } : null;
   }
 
   /** Works every site in planFill() in one go. Same rules and risks as doing it by hand. */
   fillHold() {
-    const plan = this.planFill();
-    if (!plan) return { ok: false };
     const hauled = {};
     const lost = {};
+    const worked = [];
     const add = (to, map) => { for (const [k, v] of Object.entries(map || {})) to[k] = (to[k] || 0) + v; };
     let collapses = 0;
-    for (const { planet, passes } of plan.sites) {
-      for (let i = 0; i < passes; i++) {
-        const r = this.drillPass(planet);
-        if (r.collapsed) { collapses += 1; add(hauled, r.hauled); add(lost, r.lost); }
-        if (!r.ok || r.collapsed || this.save.gameOver) break;
+    // A collapse leaves more room than planned, so look again after one.
+    for (let plan = this.planFill(); plan && !this.save.gameOver;) {
+      let fell = false;
+      for (const { planet, passes } of plan.sites) {
+        worked.push(planet.id);
+        for (let i = 0; i < passes && !fell; i++) {
+          const r = this.drillPass(planet);
+          if (r.collapsed) { fell = true; collapses += 1; add(hauled, r.hauled); add(lost, r.lost); }
+          if (!r.ok || this.save.gameOver) break;
+        }
+        if (this.save.gameOver) break;
+        if (this.save.drill) add(hauled, this.haulDrill().hauled);
+        if (fell) break;
       }
-      if (this.save.gameOver) break;
-      if (this.save.drill) add(hauled, this.haulDrill().hauled);
+      plan = fell ? this.planFill() : null;
     }
     return {
-      ok: true, hauled, lost, collapses, sites: plan.sites.length,
+      ok: worked.length > 0, hauled, lost, collapses, sites: worked.length, worked,
     };
   }
 

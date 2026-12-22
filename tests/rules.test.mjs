@@ -107,8 +107,12 @@ test('fill the hold matches doing it by hand', () => {
     const b = newRun(seed);
     b.scan({ match: 0.95 });
     const r = a.fillHold();
-    for (const { planet, passes } of plan.sites) { for (let i = 0; i < passes; i++) if (b.drillPass(planet).collapsed) break; if (b.save.drill) b.haulDrill(); }
     assert.ok(r.ok);
+    assert.equal(a.planFill(), null, 'one tap does it all');
+    assert.equal(new Set(r.worked).size, r.worked.length);
+    if (r.collapses) continue;
+    for (const [m, g] of Object.entries(plan.gain)) assert.ok(Math.abs(g - (r.hauled[m] || 0)) < 0.2, 'the button promises what it brings');
+    for (const { planet, passes } of plan.sites) { for (let i = 0; i < passes; i++) if (b.drillPass(planet).collapsed) break; if (b.save.drill) b.haulDrill(); }
     assert.deepEqual(a.save.buffers, b.save.buffers);
     assert.equal(a.save.cycle, b.save.cycle);
     checked += 1;

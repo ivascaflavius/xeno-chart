@@ -383,6 +383,8 @@ export const VEIN_EXTRA_RISK = 0.12;
 // "Fill the hold" only takes passes at or under this risk, and stops while there is air left.
 export const FILL_MAX_RISK = 0.08;
 export const FILL_OXYGEN_FLOOR = 9;
+// Each site can be worked once, so it won't use one up for less than this.
+export const FILL_MIN_HAUL = 5;
 
 // --- Upgrades: a new offer of three opens at each of these system counts ---
 export const UPGRADE_MILESTONES = [3, 6, 10, 15, 21, 28, 36, 45, 55, 66];

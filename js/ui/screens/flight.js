@@ -330,13 +330,13 @@ export function render(gs, stage, root) {
   }
 
   /** Every safe site in the system, in one go. */
-  function fill(plan) {
+  function fill() {
     const r = gs.fillHold();
     if (!r.ok || save.gameOver) return;
     const list = (map) => Object.entries(map).filter(([, v]) => v >= 0.5).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ');
-    during((done) => stage.gather(plan.sites.map((s) => s.planet.id), r.hauled, done), () => {
+    during((done) => stage.gather(r.worked, r.hauled, done), () => {
       playHarvestCue();
-      toast({ tier: r.collapses ? 'notable' : 'minor', title: r.collapses ? 'Hold filled, with one shaft lost' : 'Hold filled', body: `${list(r.hauled) || 'Nothing'} from ${plural(r.sites, 'planet')}${r.collapses ? `. Lost ${list(r.lost)}` : ''}`, iconName: 'cargo' });
+      toast({ tier: r.collapses ? 'notable' : 'minor', title: r.collapses ? `Hold filled, with ${plural(r.collapses, 'shaft')} lost` : 'Hold filled', body: `${list(r.hauled) || 'Nothing'} from ${plural(r.sites, 'planet')}${r.collapses ? `. Lost ${list(r.lost)}` : ''}`, iconName: 'cargo' });
     });
     playDrillCue(1);
   }
@@ -505,9 +505,9 @@ export function render(gs, stage, root) {
       sys.star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
       el('dl', { className: 'facts' }, facts),
       starRow(),
-      plan ? el('div', { className: 'actions stack' }, [lit(button('Fill the hold', () => fill(plan), {
+      plan ? el('div', { className: 'actions stack' }, [lit(button('Fill the hold', fill, {
         iconName: 'harvest', disabled: locked, title: `Works ${plural(plan.sites.length, 'planet')} with safe or nearly safe passes`, note: amounts({ oxygen: -plan.passes, ...plan.gain }),
-      }), 'fill')]) : null,
+      }), 'fill'), para(`Works ${plural(plan.sites.length, 'planet')} and closes ${plan.sites.length === 1 ? 'it' : 'them'} afterwards. Drill a rich one by hand first to get more from it.`, 'dim')]) : null,
       quality === 'rough' ? para('Something is still hidden in the static.', 'warn') : null,
       !quality && sys.planets.length ? para('Scan to learn what these worlds are made of, and whether anything lives here.')
         : sys.planets.length ? el('div', { className: 'planet-list' }, sys.planets.map((p) => planetRow(sys, p))) : para(sys.star.class === 'ROGUE' ? 'It drifts alone. Nothing to land on.' : 'No planets, so there is nothing to scan. The star is in your codex.', 'dim'),

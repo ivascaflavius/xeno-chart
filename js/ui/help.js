@@ -164,7 +164,7 @@ export const TOPICS = [
   },
   {
     key: 'drill', title: 'Drilling', art: art(drilling),
-    text: ['Each pass brings up more and is likelier to bring the shaft down. Nothing is yours until you haul it up, and each planet gets one session.', 'Now and then a pass hits a rich vein: much more ore, and more risk. Fill the hold works every site in a system, taking safe or nearly safe passes only.'],
+    text: ['Each pass brings up more and is likelier to bring the shaft down. Nothing is yours until you haul it up, and each planet gets one session.', 'Now and then a pass hits a rich vein: much more ore, and more risk. Fill the hold keeps drilling until the hold is full or air runs low, on safe or nearly safe passes only. It closes the planets it works.'],
   },
   {
     key: 'supplies', title: 'Staying alive', art: flows,
