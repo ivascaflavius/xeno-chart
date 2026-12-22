@@ -1,17 +1,19 @@
 import { rngFor } from './prng.js';
 import {
   GRID_SPACING_LY,
-  SYSTEM_DENSITY,
   WORMHOLE_BUCKET_CELLS,
   WORMHOLE_BUCKET_CHANCE,
   WORMHOLE_SNAP_SEARCH_RADIUS,
   HAZARD_TYPES,
   HAZARD_CHANCE_EACH,
-  ORIGIN_DISTANCE_CELLS,
 } from '../data/constants.js';
 import { generateStar } from './stars.js';
 import { generatePlanets } from './planets.js';
 import { generateSystemName } from './names.js';
+import {
+  densityAt, startCell, onShapeChange, coreFactor, isSpiral,
+} from './shape.js';
+import { originIdFor, originFamilyAt } from './origins.js';
 
 // The galaxy is a sparse infinite grid: each grid cell either has exactly one
 // system or none, decided by a per-cell density roll. Systems are generated
@@ -26,41 +28,24 @@ export function cellFromSystemId(systemId) {
   return { gx, gy };
 }
 
-/**
- * Deterministic starting system cell — offset from the seed rather than the
- * literal grid origin (§2a), so it carries no special geometric meaning.
- */
 export function getStartSystemId(baseSeedInt) {
-  const rng = rngFor(baseSeedInt, 'startCell');
-  const gx = rng.int(-3, 3);
-  const gy = rng.int(-3, 3);
-  return systemIdFromCell(gx, gy);
+  const c = startCell(baseSeedInt);
+  return systemIdFromCell(c.gx, c.gy);
 }
 
-const originCache = new Map();
-
-/** The system where life began — one per galaxy, a fixed distance from the start in a seeded direction. */
-export function getOriginSystemId(baseSeedInt) {
-  if (originCache.has(baseSeedInt)) return originCache.get(baseSeedInt);
-  const rng = rngFor(baseSeedInt, 'origin');
-  const start = cellFromSystemId(getStartSystemId(baseSeedInt));
-  const angle = rng.float() * Math.PI * 2;
-  const dist = ORIGIN_DISTANCE_CELLS[0] + rng.float() * (ORIGIN_DISTANCE_CELLS[1] - ORIGIN_DISTANCE_CELLS[0]);
-  const id = systemIdFromCell(
-    start.gx + Math.round(Math.cos(angle) * dist),
-    start.gy + Math.round(Math.sin(angle) * dist),
-  );
-  originCache.set(baseSeedInt, id);
-  return id;
-}
+/** The Origin of a family of life; carbon's is the one that wins the run. */
+export const getOriginSystemId = (baseSeedInt, family = 'carbon') => originIdFor(baseSeedInt, family);
 
 function cellHasSystem(baseSeedInt, gx, gy, startSystemId) {
   const systemId = systemIdFromCell(gx, gy);
   if (systemId === startSystemId) return true; // guaranteed safe harbor, always present
-  if (systemId === getOriginSystemId(baseSeedInt)) return true;
+  if (originFamilyAt(baseSeedInt, systemId)) return true;
   const rng = rngFor(baseSeedInt, 'density', gx, gy);
-  return rng.chance(SYSTEM_DENSITY);
+  return rng.chance(densityAt(baseSeedInt, gx, gy));
 }
+
+/** Cheap existence check, for drawing the whole galaxy. */
+export const hasSystemAt = (baseSeedInt, gx, gy) => cellHasSystem(baseSeedInt, gx, gy, getStartSystemId(baseSeedInt));
 
 export function getSystemPosition(baseSeedInt, gx, gy) {
   const rng = rngFor(baseSeedInt, 'pos', gx, gy);
@@ -155,6 +140,7 @@ function findNearestExistingSystem(baseSeedInt, startSystemId, targetGx, targetG
 // every visible starmap marker would redo an up-to-81-cell search on every
 // redraw during a pan gesture (§7 mobile-performance risk).
 const wormholeBucketCache = new Map();
+onShapeChange(() => wormholeBucketCache.clear());
 
 /**
  * Wormholes are paired per coarse bucket rather than per-system, so both
@@ -214,8 +200,10 @@ export function getWormholeDestination(baseSeedInt, systemId) {
 function rollHazard(baseSeedInt, systemId, isStartSystem) {
   if (isStartSystem) return null;
   const rng = rngFor(baseSeedInt, systemId, 'hazard');
+  const { gx, gy } = cellFromSystemId(systemId);
+  const crowd = isSpiral(baseSeedInt) ? 1 + 2.5 * coreFactor(gx, gy) : 1; // the core is rough
   for (const hazardType of HAZARD_TYPES) {
-    if (rng.chance(HAZARD_CHANCE_EACH)) {
+    if (rng.chance(HAZARD_CHANCE_EACH * crowd)) {
       return { type: hazardType.key, label: hazardType.label };
     }
   }
@@ -223,6 +211,7 @@ function rollHazard(baseSeedInt, systemId, isStartSystem) {
 }
 
 const systemCache = new Map();
+onShapeChange(() => systemCache.clear());
 const SYSTEM_CACHE_MAX = 4000;
 
 /** Full lazy generation of one system's contents (star + planets + life + hazard + wormhole). Pure, so memoized. */
@@ -244,12 +233,13 @@ function buildSystem(baseSeedInt, systemId) {
   }
   const pos = getSystemPosition(baseSeedInt, gx, gy);
   const name = generateSystemName(baseSeedInt, systemId);
-  const isOrigin = systemId === getOriginSystemId(baseSeedInt);
-  const star = generateStar(baseSeedInt, systemId, isStartSystem || isOrigin);
-  const planets = generatePlanets(baseSeedInt, systemId, star, isStartSystem, isOrigin);
+  const originFamily = originFamilyAt(baseSeedInt, systemId);
+  const isOrigin = originFamily === 'carbon';
+  const star = generateStar(baseSeedInt, systemId, isStartSystem || !!originFamily);
+  const planets = generatePlanets(baseSeedInt, systemId, star, isStartSystem, originFamily);
   const hazard = rollHazard(baseSeedInt, systemId, isStartSystem || isOrigin);
   const wormholeTo = getWormholeDestination(baseSeedInt, systemId);
   return {
-    id: systemId, gx, gy, pos, name, isStartSystem, isOrigin, star, planets, hazard, wormholeTo,
+    id: systemId, gx, gy, pos, name, isStartSystem, isOrigin, originFamily, star, planets, hazard, wormholeTo,
   };
 }

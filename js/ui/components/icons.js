@@ -4,6 +4,8 @@
 // project's generated-art approach (no icon font/external assets).
 
 const PATHS = {
+  plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  minus: '<path d="M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   fuel: '<path d="M12 2c1.5 3-1 4.5-1 7.5a1 1 0 0 0 2 0c0-.8-.5-1.5-.5-2.3 1.8 1.3 3 3.6 3 5.8a4 4 0 1 1-8 0c0-4.5 2.7-7.3 4.5-11z" fill="currentColor"/>',
   charge: '<path d="M13 2 4 14h6l-1 8 9-12h-6z" fill="currentColor"/>',
   oxygen: '<circle cx="9" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/>',

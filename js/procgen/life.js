@@ -5,6 +5,7 @@ import {
   HABITABLE_ZONE_LIFE_MULTIPLIER, OUTSIDE_HABITABLE_ZONE_LIFE_MULTIPLIER,
 } from '../data/constants.js';
 import { generateSpeciesName } from './names.js';
+import { originCell, familyOf } from './origins.js';
 
 const CLASS_MULTIPLIER = {
   ocean: 2.0,
@@ -52,7 +53,15 @@ export function rollLife(baseSeedInt, planetId, star, planetClass, inHabitableZo
 
   if (!rng.chance(chance) && !guaranteed) return null;
 
-  const biochemistry = rng.weightedPick(BIOCHEMISTRY_TYPES);
+  // Life near a family's Origin is likelier to belong to that family.
+  const { gx, gy } = parseSystemCoords(planetId);
+  const chems = BIOCHEMISTRY_TYPES.map((b) => {
+    const family = familyOf(b.key);
+    if (family === 'carbon') return b;
+    const o = originCell(baseSeedInt, family);
+    return { ...b, weight: b.weight * (1 + 9 * Math.exp(-Math.hypot(gx - o.gx, gy - o.gy) / 11)) };
+  });
+  const biochemistry = rng.weightedPick(chems);
   let stage = rng.weightedPick(LIFE_STAGES);
   if (!planetClass.hasSurfaceWater && (stage.key === 'complex' || stage.key === 'intelligent')) {
     stage = SIMPLE_STAGE;

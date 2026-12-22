@@ -1,5 +1,7 @@
 import { rngFor } from './prng.js';
-import { PLANET_CLASSES, MOON_COUNT_RANGES, BINARY_PLANET_CHANCE } from '../data/constants.js';
+import {
+  PLANET_CLASSES, MOON_COUNT_RANGES, BINARY_PLANET_CHANCE, LIFE_FAMILIES, BIOCHEMISTRY_TYPES,
+} from '../data/constants.js';
 import { rollLife } from './life.js';
 import { zoneForIndex } from './habitability.js';
 
@@ -90,8 +92,8 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
  * Generate every planet in a system. Pure function of (baseSeedInt, systemId).
  * `isStartSystem` guarantees at least one mineral-bearing planet (§2a).
  */
-export function generatePlanets(baseSeedInt, systemId, star, isStartSystem, isOrigin = false) {
-  if (isOrigin) return generateOriginPlanets(baseSeedInt, systemId, star);
+export function generatePlanets(baseSeedInt, systemId, star, isStartSystem, originFamily = null) {
+  if (originFamily) return generateOriginPlanets(baseSeedInt, systemId, star, originFamily);
 
   // A rogue planet occupies the "star" slot itself — it has no companion
   // star to hold planets in orbit around it, so it never has any of its own.
@@ -121,31 +123,42 @@ export function generatePlanets(baseSeedInt, systemId, star, isStartSystem, isOr
   return planets;
 }
 
-/** The Origin's three worlds: the living one in the middle, flanked by two plain ones. */
-function generateOriginPlanets(baseSeedInt, systemId, star) {
+const ORIGIN_LABEL = {
+  carbon: 'The Origin', silicon: 'The silicon cradle', mirror: 'The mirror cradle', polymer: 'The polymer cradle',
+};
+
+/** An Origin system: three worlds, the living one in the middle. */
+function generateOriginPlanets(baseSeedInt, systemId, star, familyKey) {
+  const family = LIFE_FAMILIES.find((f) => f.key === familyKey);
   const planets = [0, 1, 2].map((i) => generateOnePlanet(baseSeedInt, systemId, i, 3, star, true));
-  const cls = PLANET_CLASSES.find((c) => c.key === 'earth-like');
+  const cls = PLANET_CLASSES.find((c) => c.key === family.world);
+  const chem = BIOCHEMISTRY_TYPES.find((b) => b.key === family.chem);
   const id = planets[1].id;
+  const minerals = {};
+  for (const m of cls.minerals) minerals[m] = 40;
+  minerals[family.key === 'carbon' ? 'ore' : 'hydrogen'] = 40;
   planets[1] = {
     id,
     index: 1,
     class: cls.key,
-    label: 'The Origin',
+    label: ORIGIN_LABEL[familyKey],
     color: cls.color,
-    minerals: { ore: 60, water: 40 },
-    sizeRoll: 0.9,
+    minerals,
+    sizeRoll: 0.85,
     moonCount: 2,
     hotJupiter: false,
     binaryCompanion: null,
     isOriginWorld: true,
+    originFamily: familyKey,
     life: {
       ...rollLife(baseSeedInt, id, star, cls, true, true),
-      biochemistry: 'carbon-dna',
-      biochemistryLabel: 'Carbon (DNA)',
+      biochemistry: chem.key,
+      biochemistryLabel: chem.label,
       stage: 'complex',
       stageLabel: 'Progenitor',
-      speciesName: 'Vita prima',
+      speciesName: family.first,
       isOrigin: true,
+      originFamily: familyKey,
     },
   };
   return planets;

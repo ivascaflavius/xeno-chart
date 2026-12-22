@@ -1,8 +1,8 @@
 // Single source of truth for the save shape (§14). Bump SAVE_VERSION and
 // extend validateSave whenever the shape changes.
 
-export const SAVE_VERSION = 2;
-const READABLE_VERSIONS = [1, 2]; // v1 saves are upgraded on load, see normalizeSave()
+export const SAVE_VERSION = 3;
+const READABLE_VERSIONS = [1, 2, 3]; // older saves are upgraded on load, see normalizeSave()
 export const GLOBAL_VERSION = 1;
 
 export function createEmptySave() {
@@ -34,6 +34,15 @@ export function createEmptySave() {
     gameOverReason: null,
     // Set once the Origin is sampled; the run can still continue afterwards.
     originFound: false,
+    // Side Origins found: { silicon: true, ... }
+    originsFound: {},
+    // 'spiral' for new charts; saves from before version 3 load as 'flat'
+    galaxyModel: 'spiral',
+    // systemId -> 'good' | 'clean' for scans tuned by hand
+    handTuned: {},
+    cleanStreak: 0,
+    // [{ c: cycle, f: fuel, o: oxygen, d: food, j: 1 if a jump }] for the charts
+    track: [],
     // 'YYYY-MM-DD' when this is a daily chart, else null.
     dailyDate: null,
     // systemId -> 'rough' | 'good' | 'clean' — how well its close scan was tuned
@@ -55,6 +64,13 @@ export function createEmptySave() {
       lifeFound: 0,
       distanceTraveled: 0,
       jumpsMade: 0,
+      longestJump: null,
+      longestWormhole: null,
+      deepestDrill: 0,
+      biggestHaul: 0,
+      totalHauled: 0,
+      minOxygen: 30,
+      bestStreak: 0,
     },
     // systemId -> { tier: 'detected' | 'long' | 'close' }
     discoveries: {},
@@ -101,6 +117,8 @@ export function createEmptyGlobal() {
     haptics: { enabled: true },
     // 'YYYY-MM-DD' -> { score, origin, jumps } — best result per daily chart
     daily: {},
+    // key -> best value across every run, see systems/records.js
+    records: {},
     runsStarted: 0,
   };
 }
@@ -112,6 +130,7 @@ function isPlainObject(v) {
 /** Fills in anything an older save lacks, so every reader can rely on the full shape. */
 export function normalizeSave(save) {
   const empty = createEmptySave();
+  if (save.galaxyModel === undefined) save.galaxyModel = 'flat';
   if (save.distressBeaconsUsed === undefined) save.distressBeaconsUsed = save.distressBeaconUsed ? 1 : 0;
   if (save.gameOverReason === undefined) save.gameOverReason = save.gameOver ? 'life-support' : null;
   for (const [k, v] of Object.entries(empty)) {

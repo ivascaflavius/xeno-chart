@@ -7,14 +7,15 @@ import {
 } from '../components/kit.js';
 import { getAmount, capFor } from '../../systems/resources.js';
 import { pendingOffers } from '../../systems/upgrades.js';
-import { originProgress, knownOriginId } from '../../systems/origin.js';
+import { originProgress, knownOrigins, allProgress } from '../../systems/origin.js';
+import { canDrill } from '../../systems/drill.js';
 import { getSystem, distanceLy } from '../../procgen/galaxy.js';
 import { planetDesignation } from '../../procgen/names.js';
 import { starStats, planetStats } from '../../procgen/stats.js';
 import { planetThumb } from '../../render/thumbs.js';
 import { hasAnyAffordableJump } from '../../systems/travel.js';
 import {
-  LONG_RANGE_SCAN_CHARGE_COST, BEARINGS_TO_PINPOINT, DRILL_OXYGEN_DRAW, CLEAN_SCAN_CHARGE_REFUND,
+  LONG_RANGE_SCAN_CHARGE_COST, DRILL_OXYGEN_DRAW, CLEAN_SCAN_CHARGE_REFUND, CLEAN_SCAN_HYDROGEN,
 } from '../../data/constants.js';
 import { openTuner } from '../tuner.js';
 import { showSpecimen, showOrigin, showEvent } from '../moments.js';
@@ -53,32 +54,47 @@ function gauge(save, key) {
   ]);
 }
 
+const USES = {
+  ore: 'The refinery turns ore into fuel, about 3 a cycle.',
+  ice: 'Electrolysis turns ice into oxygen, plus a little hydrogen.',
+  water: 'Hydroponics turns water into food and some oxygen.',
+  hydrogen: 'Hydrogen pays for ship upgrades.',
+};
+const SAFE_RISK = 0.2;
+
 function questStrip(gs, stage) {
-  const q = originProgress(gs.save, gs.baseSeedInt);
-  let label = `${q.count} of ${BEARINGS_TO_PINPOINT} bearings to the Origin`;
+  const all = allProgress(gs.save, gs.baseSeedInt);
+  const q = all[0];
+  let label = `${q.count} of ${q.needed} bearings to the Origin`;
   if (q.pinpointed) {
     const d = distanceLy(gs.currentSystem().pos, getSystem(gs.baseSeedInt, gs.originId()).pos);
     label = d < 0.5 ? 'You are at the Origin' : `Origin found on chart, ${d.toFixed(0)} ly away`;
   }
   if (q.found) label = 'Origin sampled';
+  const side = all.slice(1).filter((f) => f.count || f.found);
   return el('button', {
     className: `quest${q.pinpointed ? ' hot' : ''}`,
     type: 'button',
     onClick: () => dialog((close) => [
       el('h2', { text: 'Find the Origin' }),
-      para('Every living thing in this galaxy descends from one world. Find it.'),
-      para('Scan systems for life and sample it. Each sample draws a bearing on your chart: a green cone that always contains the Origin. Advanced life drifted less, so its cone is narrower.'),
-      para('Where three cones cross, you will find it. If you can read the overlap sooner, go early.'),
+      para('Every carbon-based species here, DNA or RNA, descends from one world. Find it to complete your chart.'),
+      para('Sample life to draw a bearing: a cone on your chart that always contains the Origin of that kind of life. Advanced life, RNA life and hand-tuned scans give narrower cones. Where three cones cross, you will find it.'),
+      para('Silicon, mirror and polymer life did not come from there. Each began somewhere else, usually far away, and two of their bearings are enough to find it. Their cones have their own colours. These hunts are optional and worth a big bonus.'),
+      el('dl', { className: 'facts' }, all.map((f) => fact(LIFE_NAMES[f.family], f.found ? 'Found' : f.pinpointed ? 'On your chart' : `${f.count} of ${f.needed} bearings`))),
       el('div', { className: 'actions' }, [
         button('Show me the bearings', () => { close(); gs.focus('galaxy'); stage.overview(); }),
         button('Got it', close, { kind: 'primary' }),
       ]),
     ]),
   }, [
-    el('span', { className: 'pips' }, Array.from({ length: BEARINGS_TO_PINPOINT }, (_, i) => el('i', { className: i < q.count ? 'on' : '' }))),
+    el('span', { className: 'pips' }, Array.from({ length: q.needed }, (_, i) => el('i', { className: i < q.count ? 'on' : '' }))),
     el('span', { text: label }),
+    ...side.map((f) => el('span', { className: `side-pips fam-${f.family}`, title: `${LIFE_NAMES[f.family]}: ${f.found ? 'found' : `${f.count} of ${f.needed}`}` }, Array.from({ length: f.needed }, (_, i) => el('i', { className: f.found || i < f.count ? 'on' : '' })))),
   ]);
 }
+const LIFE_NAMES = {
+  carbon: 'Carbon life', silicon: 'Silicon life', mirror: 'Mirror life', polymer: 'Polymer life',
+};
 
 // --- Alerts ---
 
@@ -107,7 +123,14 @@ export function render(gs, stage, root) {
 
   const hud = el('div', { className: 'hud' });
   const dock = el('aside', { className: 'dock' });
-  root.replaceChildren(hud, dock);
+  const zoom = el('div', { className: 'zoom', role: 'group', 'aria-label': 'Zoom' }, [
+    iconOnly('plus', 'Zoom in', () => stage.zoomStep(1.7)),
+    iconOnly('minus', 'Zoom out', () => stage.zoomStep(1 / 1.7)),
+    iconOnly('currentSystem', 'Back to your ship', () => { if (gs.view !== 'planet') stage.recentre(); else gs.focus('system'); }),
+    iconOnly('galaxy', 'Whole galaxy', () => { gs.focus('galaxy'); stage.wholeGalaxy(); }),
+  ]);
+  let lastHaul = null;
+  root.replaceChildren(hud, zoom, dock);
 
   const again = () => { if (gs.screen === 'FLIGHT') draw(); };
   /** Plays an animation with controls off, then continues. */
@@ -151,7 +174,8 @@ export function render(gs, stage, root) {
     playScanCue();
     if (save.gameOver) return;
     during((done) => stage.scan(done), () => {
-      if (r.quality === 'clean') toast({ tier: 'notable', title: 'Clean signal', body: `${CLEAN_SCAN_CHARGE_REFUND} charge back, richer deposits`, iconName: 'scan' });
+      if (r.quality === 'clean' && !r.auto) toast({ tier: 'notable', title: r.streak > 1 ? `Clean signal, ${r.streak} in a row` : 'Clean signal', body: `${CLEAN_SCAN_CHARGE_REFUND} charge and ${CLEAN_SCAN_HYDROGEN} hydrogen back, richer deposits, sharper bearings`, iconName: 'scan' });
+      else if (r.quality === 'good' && !r.auto) toast({ tier: 'minor', title: 'Good signal', body: 'Bearings from here will be sharper', iconName: 'scan' });
       for (const f of r.finds) toast({ tier: f.rare ? 'notable' : 'minor', title: f.label, body: 'New in your codex', iconName: f.track === 'stellar' ? 'star' : 'planet' });
       if (r.life) toast({ tier: 'rare', title: r.life === 1 ? 'Life signs' : `Life signs on ${r.life} worlds`, body: 'Look for the green mark', iconName: 'dna' });
       if (r.wormhole) toast({ tier: 'rare', title: 'Wormhole', body: 'At the edge of the system', iconName: 'wormhole' });
@@ -182,14 +206,15 @@ export function render(gs, stage, root) {
       if (!r.ok) return;
       playStinger(r.origin ? 'landmark' : 'rare');
       vibrateForTier(r.origin ? 'landmark' : 'rare');
-      if (r.origin) showOrigin(gs, r); else showSpecimen(r, again);
+      if (r.origin && r.family === 'carbon') showOrigin(gs, r); else showSpecimen(r, again);
     });
   }
 
-  function drill(planet) {
+  function drill(planet, next) {
     playDrillCue(gs.drillPreview(planet).pass);
     during((done) => stage.drill(done), () => {
       const r = gs.drillPass(planet);
+      if (r.ok && !r.collapsed && !save.gameOver) next?.();
       if (r.collapsed) {
         stage.collapse();
         playCollapseCue();
@@ -200,9 +225,20 @@ export function render(gs, stage, root) {
     });
   }
 
+  /** Keeps drilling while the next pass is still fairly safe, then stops for the player to decide. */
+  function drillSafe(planet) {
+    const step = () => drill(planet, () => {
+      const v = gs.drillPreview(planet);
+      if (save.drill && !v.blocked && v.risk <= SAFE_RISK && gs.screen === 'FLIGHT' && gs.selectedPlanetId === planet.id) step();
+    });
+    step();
+  }
+
   function haul() {
+    const planetId = save.drill?.planetId;
     const r = gs.haulDrill();
     if (!r.ok) return;
+    lastHaul = { planetId, hauled: r.hauled };
     playHarvestCue();
     toast({ tier: 'minor', title: 'Hauled aboard', body: Object.entries(r.hauled).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ') || 'Empty', iconName: 'cargo' });
     again();
@@ -250,13 +286,17 @@ export function render(gs, stage, root) {
     const known = save.discoveries[id];
     const p = gs.previewJump(id);
     const visited = save.stats.systemsVisited.includes(id);
-    const isOrigin = id === knownOriginId(save, gs.baseSeedInt);
+    const origin = knownOrigins(save, gs.baseSeedInt).find((o) => o.id === id);
+    const isOrigin = !!origin;
     let sub = known ? `${sys.star.label}, ${plural(sys.planets.length, 'planet')}` : 'Uncharted. Survey first to see what is there.';
-    if (isOrigin) sub = 'Every bearing crosses here.';
+    if (isOrigin) sub = origin.family === 'carbon' ? 'Every bearing crosses here.' : `Where ${LIFE_NAMES[origin.family].toLowerCase()} began.`;
     const facts = [fact('Distance', `${p.distance.toFixed(1)} ly`), fact('Jump costs', amounts({ fuel: -p.cost.fuel, oxygen: -p.cost.oxygen, food: -p.cost.food }))];
     if (p.canAfford) facts.push(fact('Fuel after', `${Math.round(p.fuelAfter)} of ${capFor(save, 'fuel')}`));
     const left = known?.tier === 'close' ? sys.planets.filter((q) => Object.keys(q.minerals).length && !save.sealedSites[q.id]) : [];
-    if (left.length) facts.push(fact('Left to drill', [...new Set(left.flatMap((q) => Object.keys(q.minerals)))].join(', ')));
+    if (left.length) {
+      const kinds = [...new Set(left.flatMap((q) => Object.keys(q.minerals)))];
+      facts.push(fact('Left to drill', kinds.map((m) => (room(m) < 0.5 ? `${m} (hold full)` : m)).join(', ')));
+    }
     return [
       head(known || isOrigin ? sys.name : 'Unknown star', sub, ['Clear', () => gs.focus('galaxy')]),
       known && sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type], 'warn') : null,
@@ -266,15 +306,27 @@ export function render(gs, stage, root) {
     ];
   }
 
+  /** How much more of a mineral the hold can take, after what is in the hopper. */
+  const room = (m) => capFor(save, m) - getAmount(save, m) - (save.drill?.hopper?.[m] || 0);
+
   function planetRow(sys, planet) {
     const scanned = gs.isScanned();
     const tags = [];
+    let spent = false;
     if (scanned) {
+      const liveSample = gs.lifeVisible(planet) && !save.sampledPlanets[planet.id];
       if (gs.lifeVisible(planet)) tags.push(el('i', { className: save.sampledPlanets[planet.id] ? 'tag life done' : 'tag life', text: save.sampledPlanets[planet.id] ? 'sampled' : 'life' }));
       if (save.sealedSites[planet.id]) tags.push(el('i', { className: 'tag done', text: 'worked' }));
-      else Object.keys(planet.minerals).forEach((m) => tags.push(el('i', { className: `tag res-${m}`, title: m, html: icon(m, 13) })));
+      else {
+        Object.keys(planet.minerals).forEach((m) => {
+          const full = room(m) < 0.5;
+          tags.push(el('i', { className: `tag res-${m}${full ? ' full' : ''}`, title: full ? `${m}: hold full` : m, html: icon(m, 13) }));
+        });
+        if (Object.keys(planet.minerals).length && !canDrill(save, planet) && save.drill?.planetId !== planet.id) tags.push(el('i', { className: 'tag done', text: 'hold full' }));
+      }
+      spent = !liveSample && (!Object.keys(planet.minerals).length || !canDrill(save, planet)) && save.drill?.planetId !== planet.id;
     }
-    return el('button', { className: 'planet-row', type: 'button', onClick: () => gs.focus('planet', { planetId: planet.id }) }, [
+    return el('button', { className: `planet-row${spent ? ' spent' : ''}`, type: 'button', onClick: () => gs.focus('planet', { planetId: planet.id }) }, [
       scanned ? el('img', { src: planetThumb(planet, gs.baseSeedInt), alt: '' }) : el('span', { className: 'unknown' }),
       el('span', { className: 'planet-name' }, [el('b', { text: String.fromCharCode(65 + planet.index) }), el('span', { text: scanned ? (planet.hotJupiter ? 'Hot Jupiter' : planet.label) : 'Unscanned' })]),
       el('span', { className: 'tags' }, tags),
@@ -337,7 +389,7 @@ export function render(gs, stage, root) {
     }
     const st = planetStats(planet);
     const out = [
-      head(name, planet.isOriginWorld ? 'The Origin' : `${planet.hotJupiter ? 'Hot Jupiter' : planet.label}${planet.binaryCompanion ? ', one of a pair' : ''}${planet.moonCount ? `, ${plural(planet.moonCount, 'moon')}` : ''}`, back),
+      head(name, planet.isOriginWorld ? planet.label : `${planet.hotJupiter ? 'Hot Jupiter' : planet.label}${planet.binaryCompanion ? ', one of a pair' : ''}${planet.moonCount ? `, ${plural(planet.moonCount, 'moon')}` : ''}`, back),
       alertNode(),
       el('dl', { className: 'facts' }, [fact('Surface', `${st.surfaceTempK.toLocaleString('en')} K`), fact('Size', `${st.radiusEarth} Earths`)]),
     ];
@@ -345,12 +397,25 @@ export function render(gs, stage, root) {
       out.push(save.sampledPlanets[planet.id]
         ? el('div', { className: 'life-row done' }, [el('b', { text: planet.life.speciesName }), para('Sampled', 'dim')])
         : el('div', { className: 'life-row' }, [
-          el('div', {}, [el('b', { text: planet.isOriginWorld ? 'It was here all along' : 'Something lives here' }), para(planet.isOriginWorld ? 'One sample ends the search.' : 'A sample gives a bearing to the Origin.', 'dim')]),
+          el('div', {}, [el('b', { text: planet.isOriginWorld ? 'It was here all along' : 'Something lives here' }), para(planet.isOriginWorld ? 'One sample ends this search.' : 'A sample gives a bearing to where its kind began.', 'dim')]),
           button('Take sample', () => sample(planet), { kind: 'life', iconName: 'dna', disabled: locked }),
         ]));
     } else if (save.scanQuality[sys.id] === 'rough') out.push(para('A better scan might show whether anything lives here.', 'dim'));
+    if (lastHaul?.planetId === planet.id) out.push(haulReport(planet));
     out.push(...drillCard(planet));
     return out;
+  }
+
+  /** What the last haul from this planet was for, and where to go next. */
+  function haulReport(planet) {
+    const kinds = Object.keys(lastHaul.hauled);
+    const sys = gs.currentSystem();
+    const next = sys.planets.find((q) => q.id !== planet.id && canDrill(save, q));
+    return el('div', { className: 'haul-report' }, [
+      kinds.length ? el('p', {}, [el('b', { text: 'Hauled aboard ' }), amounts(lastHaul.hauled)]) : para('Nothing came up.', 'dim'),
+      ...kinds.map((m) => para(USES[m], 'dim')),
+      next ? button(`Next: ${String.fromCharCode(65 + next.index)}, ${Object.keys(next.minerals).filter((m) => room(m) >= 0.5).join(' and ')}`, () => gs.focus('planet', { planetId: next.id }), { kind: 'quiet', iconName: 'planet' }) : para('Nothing else here has anything your hold can take.', 'fine'),
+    ]);
   }
 
   function drillCard(planet) {
@@ -358,31 +423,38 @@ export function render(gs, stage, root) {
     const gas = isGas(planet);
     const v = gs.drillPreview(planet);
     const active = save.drill?.planetId === planet.id;
-    if (v.blocked && !active) return [para(v.blocked, 'dim')];
+    if (v.blocked && !active) {
+      const full = Object.keys(v.left).filter((m) => room(m) < 0.5);
+      return [para(v.blocked, 'dim'), full.length && !save.sealedSites[planet.id] ? para(`Use some ${full.join(' and ')} first: ${full.map((m) => USES[m].toLowerCase()).join(' ')}`, 'fine') : null].filter(Boolean);
+    }
     const out = [];
     out.push(el('div', { className: 'deposits' }, Object.entries(planet.minerals).map(([m, total]) => {
       const inHopper = v.hopper[m] || 0;
       const left = v.left[m] || 0;
+      const space = room(m);
       return el('div', { className: `deposit res-${m}` }, [
         el('span', { className: 'deposit-name' }, [el('span', { html: icon(m, 15) }), el('span', { text: m })]),
         el('span', { className: 'bar' }, [el('i', { className: 'left', style: `width:${(left / total) * 100}%` }), el('i', { className: 'hopper', style: `width:${(inHopper / total) * 100}%` })]),
         el('span', { className: 'num', text: `${Math.round(left)}` }),
+        el('span', { className: `space${space < 0.5 ? ' full' : ''}`, text: space < 0.5 ? 'hold full' : `room ${Math.floor(space)}` }),
       ]);
     })));
-    if (active) out.push(el('p', { className: 'hopper-line' }, [el('span', { text: 'In the hopper, not yet yours: ' }), amounts(v.hopper, { plain: true })]));
+    if (active) out.push(el('p', { className: 'hopper-line' }, [el('span', { text: 'In the hopper, not yours until hauled: ' }), amounts(v.hopper, { plain: true })]));
     const pct = Math.round(v.risk * 100);
     if (!v.blocked) {
       out.push(el('div', { className: 'risk' }, [
-        el('span', { text: pct === 0 ? 'This pass is safe' : `${pct}% chance ${gas ? 'the scoop tears' : 'the shaft collapses'}` }),
+        el('span', { text: pct === 0 ? 'Next pass is safe' : `Next pass: ${pct}% chance ${gas ? 'the scoop tears' : 'the shaft collapses'}` }),
         el('span', { className: 'risk-bar' }, [el('i', { style: `width:${Math.max(2, pct)}%`, className: pct >= 28 ? 'high' : pct >= 14 ? 'mid' : '' })]),
       ]));
     } else out.push(para(v.blocked, 'warn'));
-    out.push(el('div', { className: 'actions' }, [
-      active ? button('Haul it up', haul, { kind: v.blocked || pct >= 28 ? 'primary' : '', iconName: 'cargo', disabled: locked }) : null,
-      v.blocked ? null : button(gas ? (active ? 'Skim deeper' : 'Start skimming') : (active ? 'Drill deeper' : 'Start drilling'), () => drill(planet), {
-        kind: !active || pct < 28 ? 'primary' : '', iconName: 'harvest', disabled: locked, note: amounts({ ...v.gain, oxygen: -DRILL_OXYGEN_DRAW }),
-      }),
-    ]));
+    const verb = gas ? 'Skim' : 'Drill';
+    const deeper = button(active ? `${verb} again` : `Start ${gas ? 'skimming' : 'drilling'}`, () => drill(planet), {
+      kind: !active || pct < 28 ? 'primary' : '', iconName: 'harvest', disabled: locked, note: amounts({ ...v.gain, oxygen: -DRILL_OXYGEN_DRAW }),
+    });
+    const haulBtn = active ? button('Haul it up', haul, { kind: v.blocked || pct >= 28 ? 'primary' : '', iconName: 'cargo', disabled: locked, note: amounts(v.hopper) }) : null;
+    // The safe choice sits first once the gamble turns risky.
+    out.push(el('div', { className: 'actions drill-actions' }, (pct >= 28 ? [haulBtn, v.blocked ? null : deeper] : [v.blocked ? null : deeper, haulBtn]).filter(Boolean)));
+    if (!v.blocked && v.risk <= SAFE_RISK) out.push(button(`${verb} safe passes`, () => drillSafe(planet), { kind: 'quiet', disabled: locked, note: 'stops at 20% risk' }));
     if (!active) out.push(para(gas ? 'One session per planet. A torn scoop spills most of the hopper.' : 'One session per planet. A collapse spills most of the hopper.', 'fine'));
     return out;
   }
@@ -409,6 +481,8 @@ export function render(gs, stage, root) {
     stage.setInsets(side
       ? { l: 0, r: window.innerWidth - d.left, t: Math.min(70, window.innerHeight * 0.16), b: 10 }
       : { l: 0, r: 0, t: h.bottom, b: window.innerHeight - d.top });
+    zoom.style.bottom = side ? '' : `${Math.round(window.innerHeight - d.top + 12)}px`;
+    zoom.classList.toggle('beside', side);
   }
 
   draw();

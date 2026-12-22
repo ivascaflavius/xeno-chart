@@ -8,7 +8,57 @@ both desktop (mouse) and mobile (touch) from the first build.
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
 
-## 0. The overhaul (December 2026) — read this first
+## 00. Second pass (December 2026) — read this before §0
+
+Where this disagrees with §0 or anything later, this wins.
+
+**Four Origins, one per family of life.** Carbon life (DNA and RNA) shares
+the main Origin; finding it wins the run and needs 3 bearings. Silicon,
+mirror and polymer life each began elsewhere (`procgen/origins.js`): silicon
+near the core, mirror one arm over, polymer at the rim. Each needs 2
+bearings, scores `SIDE_ORIGIN_SCORE` and is optional. Life near a family's
+Origin is likelier to belong to that family. Bearings and cones are coloured
+by family (`LIFE_FAMILIES`). RNA life, and samples from a hand-tuned scan,
+give narrower cones (`TUNED_SPREAD`).
+
+**Spiral galaxy.** New charts (save `galaxyModel: 'spiral'`) place systems by
+a seeded spiral density field (`procgen/shape.js`): dense core and arms,
+sparse gaps, an empty rim. The core has more hazards. Runs start partway out
+on an arm. Zooming all the way out shows the whole spiral. Saves made before
+version 3 load as `'flat'` and keep their exact maps.
+
+**Scale.** Star and planet sizes come from their real radii, softened
+(`render/looks.js`): about radius^0.42 for stars and ^0.55 for planets.
+
+**Scanning.** One drag on a 2D pad (pitch × phase) replaces the three
+sliders. A clean lock by hand returns 4 charge and 3 hydrogen, and builds a
+streak. Auto-tune costs `AUTO_TUNE_EXTRA_CHARGE` more and never sharpens bearings.
+
+**Drilling UX.** Every deposit shows the room left in the hold. Planets with
+nothing you can store are dimmed. After a haul the dock says what the
+mineral becomes and offers the next planet with room. "Drill safe passes"
+repeats passes while the next one's risk stays at or under 20%.
+
+**Codex Records.** Superlatives from scanned systems (largest, most
+Earth-like by Earth Similarity Index, hottest, …) and the run's feats
+(longest jump, biggest haul, closest call). Each flies to its object. Best
+values across runs live in the global save. There are three charts: size
+against temperature, star types, and tanks over time.
+
+**Interface.** Zoom buttons (in, out, back to ship, whole galaxy). Pages
+keep their header fixed and scroll only the body. Each button colour has
+its own hover. The title screen carries the subtitle "The search for the
+first life".
+
+**Look.** Stars bloom. Binary stars trade gas. Gas giants flash with storms
+and Earth-like worlds show auroras. Drilling throws debris, and your last
+jump leaves a trail. The ship has engine bells, panel lines and a cockpit,
+is lit from the star, and shows scorch marks when a module is offline.
+
+**Balance check.** Simulated sensible players reach the carbon Origin in
+about 8-9 runs out of 10, in about 16 jumps.
+
+## 0. The overhaul (December 2026)
 
 This section describes the game as it stands. **Where it disagrees with
 anything below, this section wins.** The rest is kept for the data model,

@@ -15,11 +15,16 @@ import { chemColor } from './lifeArt.js';
 import { getSystem, getSystemsInRadius, distanceLy } from '../procgen/galaxy.js';
 import { habitableIndexRange } from '../procgen/habitability.js';
 import { maxJumpRangeLy } from '../systems/travel.js';
-import { bearings, knownOriginId } from '../systems/origin.js';
+import { bearings, knownOrigins, isFound } from '../systems/origin.js';
+import {
+  galaxyShape, armness, coreFactor, isSpiral,
+} from '../procgen/shape.js';
+import { hasSystemAt, getSystemPosition } from '../procgen/galaxy.js';
+import { GRID_SPACING_LY as GRID_LY } from '../data/constants.js';
 import { BINARY_COMPANION_ID } from './constants.js';
 
 const SU = 0.004; // light-years per system unit: a sun-like star is about 2.3 units wide
-const GALAXY_MIN = 1.6;
+const galaxyMin = (seed) => (isSpiral(seed) ? 0.42 : 1.6);
 const GALAXY_MAX = 64;
 const FONT = '"Albert Sans", system-ui, sans-serif';
 const INK = '#060a1a';
@@ -36,7 +41,8 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Orbit radius of planet `index`, in system units, clear of the star. */
-const orbitRadius = (sys, index) => starRadius(sys.star) * 1.5 + 4.6 + index * 4.9;
+// A binary pair swings wide of its own stars, so its planets start further out.
+const orbitRadius = (sys, index) => starRadius(sys.star) * (sys.star.class === 'BIN' ? 4.2 : 1.7) + 3.6 + index * 4.3;
 const orbitAngle = (sys, index, t) => {
   const phase = ((sys.gx * 73 + sys.gy * 151 + index * 97) % 360) * (Math.PI / 180);
   return phase + t * (0.05 / (1 + index * 0.55));
@@ -274,6 +280,23 @@ export function createStage(glCanvas, canvas, gs, handlers) {
           const w = clock * 0.25;
           const d = sr * 1.35;
           const two = [[star.massRoll > 0.5 ? 'G' : 'K', 1, 1], [star.companion.class, 0.82, -1]].sort((m, n) => Math.sin(w) * (m[2] - n[2]));
+          const pair = two.map(([cls, k, side]) => ({ x: c.x + Math.cos(w) * d * side, y: c.y + Math.sin(w) * d * side * tl, r: sr * k, cls }));
+          // gas pulled from the smaller star onto the bigger one
+          const [big, small] = pair[0].r > pair[1].r ? pair : [pair[1], pair[0]];
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < 40; i++) {
+            const f = (i / 40 + clock * 0.25) % 1;
+            const bend = Math.sin(f * Math.PI) * sr * 0.9;
+            const nx = -(big.y - small.y);
+            const ny = big.x - small.x;
+            const nl = Math.hypot(nx, ny) || 1;
+            g.fillStyle = `rgba(255,190,120,${0.55 * Math.sin(f * Math.PI) * alpha})`;
+            g.beginPath();
+            g.arc(lerp(small.x, big.x, f) + (nx / nl) * bend, lerp(small.y, big.y, f) + (ny / nl) * bend, 1.4 + f * 1.5, 0, 7);
+            g.fill();
+          }
+          g.restore();
           for (const [cls, k, side] of two) {
             const bx = c.x + Math.cos(w) * d * side;
             const by = c.y + Math.sin(w) * d * side * tl;
@@ -286,11 +309,12 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         } else {
           erase(c.x, c.y, sr * (star.class === 'BH' ? 1.5 : 1));
           starBody(c.x, c.y, sr, starLook(star.class, star.massRoll, sys.id));
+          bloom(c.x, c.y, sr, starCss(star.class), alpha);
         }
         continue;
       }
       const { planet, px, a } = b;
-      const r = planetRadius(planet) * su;
+      const r = Math.max(2.6, planetRadius(planet) * su);
       const focused = mode === 'planet' && planet.id === gs.selectedPlanetId;
       const light = [-Math.cos(a), -Math.sin(a) * tl, Math.max(focused ? 0.42 : 0.12, -Math.sin(a) * Math.sqrt(1 - tl * tl))];
       const look = planetLook(planet, gs.baseSeedInt);
@@ -325,6 +349,21 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         g.stroke();
       }
     }
+  }
+
+  /** A soft glow around a star, painted over the scene so it washes gently across nearby worlds. */
+  function bloom(x, y, r, color, alpha) {
+    if (r < 1) return;
+    const R = r * 7;
+    const gr = g.createRadialGradient(x, y, r * 0.9, x, y, R);
+    gr.addColorStop(0, rgba(color, 0.22 * alpha));
+    gr.addColorStop(0.3, rgba(color, 0.07 * alpha));
+    gr.addColorStop(1, rgba(color, 0));
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = gr;
+    g.fillRect(x - R, y - R, R * 2, R * 2);
+    g.restore();
   }
 
   /** Clears chart lines where a solid body will show through from the canvas below. */
@@ -404,6 +443,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     let y;
     let size;
     let angle;
+    let light;
     if (planet) {
       const p = toPx(planetPos(sys, planet));
       const r = planetRadius(planet) * su;
@@ -411,6 +451,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       x = p.x + r * 1.02 + size * 0.7;
       y = p.y - r * 0.92 + Math.sin(clock * 0.8) * 3;
       angle = -Math.PI * 0.66;
+      light = Math.atan2(c.y - p.y, c.x - p.x);
       if (beam) drawBeam(x, y, p.x + r * 0.5, p.y - r * 0.42, size);
     } else {
       const a = clock * 0.03 + 2.4;
@@ -419,11 +460,12 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       y = c.y + Math.sin(a) * d * tl;
       size = clamp(su * 0.75, 5, 13);
       angle = Math.atan2(Math.cos(a) * tl, -Math.sin(a)) + Math.PI / 2;
+      light = Math.atan2(c.y - y, c.x - x);
     }
     g.save();
     g.globalAlpha = alpha;
     drawShip(g, x, y, size, {
-      angle, hull: hullHex(gs.save.hullColor), shipClass: gs.save.shipClass, upgrades: gs.save.upgrades, thrust: planet ? 0.1 : 0.25, t: clock,
+      angle, light, damaged: !!gs.save.moduleDisabled, hull: hullHex(gs.save.hullColor), shipClass: gs.save.shipClass, upgrades: gs.save.upgrades, thrust: planet ? 0.1 : 0.25, t: clock,
     });
     g.restore();
   }
@@ -451,6 +493,17 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       g.beginPath();
       g.arc(lerp(x1, x0, f) + w, lerp(y1, y0, f) + w * 0.6, 1.8, 0, 7);
       g.fill();
+    }
+    if (beam.debris) {
+      // rock thrown up from the bore
+      for (let i = 0; i < 34; i++) {
+        const seedA = i * 2.3999;
+        const f = (k * 1.7 + i * 0.137) % 1;
+        const dist = f * (26 + (i % 5) * 7);
+        g.globalAlpha = fade * (1 - f);
+        g.fillStyle = i % 3 ? '#b89a72' : '#ffd38a';
+        g.fillRect(x1 + Math.cos(seedA) * dist, y1 + Math.sin(seedA) * dist - f * f * 12, 2.2 - f, 2.2 - f);
+      }
     }
     const gr = g.createRadialGradient(x1, y1, 0, x1, y1, 38);
     gr.addColorStop(0, '#fff');
@@ -510,77 +563,168 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     return detected.list;
   }
 
+  const rgba = (hex, al) => {
+    const [r, gg, b] = hexToRgb(hex).map((v) => Math.round(v * 255));
+    return `rgba(${r},${gg},${b},${al})`;
+  };
+
   function drawBearings() {
     const { save } = gs;
-    const originId = knownOriginId(save, gs.baseSeedInt);
+    const known = knownOrigins(save, gs.baseSeedInt);
+    const solved = new Set(known.map((o) => o.family));
     g.save();
     g.globalCompositeOperation = 'lighter';
     for (const b of bearings(save, gs.baseSeedInt)) {
       const p = toPx(b.pos);
       const len = 155 * cam.s;
+      const k = solved.has(b.family) ? 0.45 : 1;
       const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, len);
-      const k = originId ? 0.45 : 1;
-      gr.addColorStop(0, `rgba(111,240,192,${0.2 * k})`);
-      gr.addColorStop(0.65, `rgba(111,240,192,${0.085 * k})`);
-      gr.addColorStop(1, 'rgba(111,240,192,0)');
+      gr.addColorStop(0, rgba(b.color, 0.2 * k));
+      gr.addColorStop(0.65, rgba(b.color, 0.085 * k));
+      gr.addColorStop(1, rgba(b.color, 0));
       g.fillStyle = gr;
       g.beginPath();
       g.moveTo(p.x, p.y);
       g.arc(p.x, p.y, len, b.angle - b.spread, b.angle + b.spread);
       g.closePath();
       g.fill();
-      g.strokeStyle = `rgba(111,240,192,${0.2 * k})`;
+      g.strokeStyle = rgba(b.color, 0.22 * k);
       g.lineWidth = 1;
       g.stroke();
     }
     g.restore();
-    if (originId) {
-      const p = toPx(getSystem(gs.baseSeedInt, originId).pos);
+    const c = centre();
+    const here = gs.currentSystem();
+    known.forEach((o, n) => {
+      const found = isFound(save, o.family);
+      const pos = getSystem(gs.baseSeedInt, o.id).pos;
+      const p = toPx(pos);
+      const name = o.family === 'carbon' ? 'Origin' : `${o.label} origin`;
       const on = p.x > insets.l + 20 && p.x < W - insets.r - 20 && p.y > insets.t + 20 && p.y < H - insets.b - 20;
-      const c = centre();
       if (on) {
         for (let i = 0; i < 3; i++) {
           const f = (clock * 0.35 + i / 3) % 1;
-          g.strokeStyle = `rgba(111,240,192,${(1 - f) * 0.8})`;
+          g.strokeStyle = rgba(o.color, (1 - f) * (found ? 0.35 : 0.8));
           g.lineWidth = 1.6;
           g.beginPath();
           g.arc(p.x, p.y, 9 + f * 34, 0, 7);
           g.stroke();
         }
-        text(save.originFound ? 'The Origin' : 'Origin signal', p.x, p.y - 20, BIO, 15, 'center', 600);
-      } else {
-        // off-screen: an arrow at the edge of the chart
-        const a = Math.atan2(p.y - c.y, p.x - c.x);
-        const k = Math.min((freeW() / 2 - 34) / Math.abs(Math.cos(a) || 1e-6), (freeH() / 2 - 34) / Math.abs(Math.sin(a) || 1e-6));
-        const x = c.x + Math.cos(a) * k;
-        const y = c.y + Math.sin(a) * k;
-        g.save();
-        g.translate(x, y);
-        g.rotate(a);
-        g.fillStyle = BIO;
-        g.beginPath();
-        g.moveTo(12, 0);
-        g.lineTo(-6, 8);
-        g.lineTo(-2, 0);
-        g.lineTo(-6, -8);
-        g.fill();
-        g.restore();
-        const here = gs.currentSystem();
-        const ly = distanceLy(here.pos, getSystem(gs.baseSeedInt, originId).pos);
-        text(`Origin ${ly.toFixed(0)} ly`, clamp(x, insets.l + 60, W - insets.r - 60), y + (Math.sin(a) > 0 ? -16 : 26), BIO, 13, 'center', 600);
+        text(found ? `${name}, sampled` : name, p.x, p.y - 20, o.color, 15, 'center', 600);
+        return;
+      }
+      // off the chart: an arrow at its edge
+      const a = Math.atan2(p.y - c.y, p.x - c.x);
+      const k = Math.min((freeW() / 2 - 34 - n * 4) / Math.abs(Math.cos(a) || 1e-6), (freeH() / 2 - 34 - n * 4) / Math.abs(Math.sin(a) || 1e-6));
+      const x = c.x + Math.cos(a) * k;
+      const y = c.y + Math.sin(a) * k;
+      g.save();
+      g.translate(x, y);
+      g.rotate(a);
+      g.fillStyle = o.color;
+      g.beginPath();
+      g.moveTo(12, 0);
+      g.lineTo(-6, 8);
+      g.lineTo(-2, 0);
+      g.lineTo(-6, -8);
+      g.fill();
+      g.restore();
+      const ly = distanceLy(here.pos, pos);
+      text(`${name} ${ly.toFixed(0)} ly`, clamp(x, insets.l + 70, W - insets.r - 70), y + (Math.sin(a) > 0 ? -16 : 26), o.color, 13, 'center', 600);
+    });
+  }
+
+  // --- the whole galaxy, seen from outside ---
+
+  const galaxyImages = new Map();
+  /** A picture of the spiral, built once per chart from the same density field that places the stars. */
+  function galaxyImage() {
+    const seed = gs.baseSeedInt;
+    if (galaxyImages.has(seed)) return galaxyImages.get(seed);
+    const { R } = galaxyShape(seed);
+    const N = 420;
+    const ext = R * 1.18;
+    const c = document.createElement('canvas');
+    c.width = N;
+    c.height = N;
+    const q = c.getContext('2d');
+    const img = q.createImageData(N, N);
+    const hash = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7 + seed % 97) * 43758.5453; return v - Math.floor(v); };
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const gx = ((i + 0.5) / N * 2 - 1) * ext;
+        const gy = ((j + 0.5) / N * 2 - 1) * ext;
+        const r = Math.hypot(gx, gy);
+        const arm = armness(seed, gx, gy);
+        // dust lane along the inner edge of each arm
+        const lane = armness(seed, gx * 1.04 + gy * 0.06, gy * 1.04 - gx * 0.06);
+        const core = coreFactor(gx, gy);
+        const disc = Math.max(0, 1 - r / (R * 1.08));
+        const grain = 0.75 + 0.5 * hash(i >> 1, j >> 1);
+        const core2 = Math.exp(-((r / 5) ** 2));
+        let b = (0.06 * disc + 0.85 * arm * disc * grain) * (1 - 0.55 * Math.max(0, lane - arm)) + 0.45 * core + 0.7 * core2;
+        b = Math.min(1.4, b);
+        const warm = Math.min(1, core * 1.4 + 0.15);
+        const k = (j * N + i) * 4;
+        const pink = arm > 0.6 && hash(i >> 2, j >> 2) > 0.93 ? 0.6 : 0;
+        img.data[k] = Math.min(255, 255 * b * (0.62 + 0.38 * warm + pink));
+        img.data[k + 1] = Math.min(255, 255 * b * (0.66 + 0.2 * warm));
+        img.data[k + 2] = Math.min(255, 255 * b * (0.95 - 0.35 * warm + pink * 0.4));
+        img.data[k + 3] = Math.min(255, 255 * Math.min(1, b * 1.3));
       }
     }
+    q.putImageData(img, 0, 0);
+    // every real system as a point
+    const px = (v) => ((v / ext + 1) / 2) * N;
+    q.fillStyle = 'rgba(255,248,235,0.55)';
+    const lim = Math.ceil(R * 1.1);
+    for (let gx = -lim; gx <= lim; gx++) {
+      for (let gy = -lim; gy <= lim; gy++) {
+        if (gx * gx + gy * gy > lim * lim || !hasSystemAt(seed, gx, gy)) continue;
+        const pos = getSystemPosition(seed, gx, gy);
+        q.fillRect(px(pos.x / GRID_LY) - 0.5, px(pos.y / GRID_LY) - 0.5, 1, 1);
+      }
+    }
+    const out = { canvas: c, extLy: ext * GRID_LY };
+    galaxyImages.set(seed, out);
+    return out;
+  }
+
+  function drawWholeGalaxy(alpha) {
+    if (!isSpiral(gs.baseSeedInt) || alpha <= 0.01) return;
+    const { canvas: img, extLy } = galaxyImage();
+    const a = toPx({ x: -extLy, y: -extLy });
+    const size = extLy * 2 * cam.s;
+    g.save();
+    g.globalAlpha = alpha * 0.85;
+    g.globalCompositeOperation = 'lighter';
+    g.drawImage(img, a.x, a.y, size, size);
+    g.restore();
   }
 
   function drawGalaxy(alpha) {
     const { save } = gs;
     const sys = gs.currentSystem();
     const here = toPx(sys.pos);
+    drawWholeGalaxy(alpha * (1 - smooth(1.2, 4.5, cam.s)));
     g.save();
     g.globalAlpha = alpha;
     drawBearings();
 
     const visited = save.stats.systemsVisited;
+    if (visited.length > 1 && cam.s > 3) {
+      // the leg you just flew, as a fading brass trail
+      const a = toPx(getSystem(gs.baseSeedInt, visited[visited.length - 2]).pos);
+      const trail = g.createLinearGradient(a.x, a.y, here.x, here.y);
+      trail.addColorStop(0, 'rgba(227,179,91,0)');
+      trail.addColorStop(1, 'rgba(227,179,91,.75)');
+      g.strokeStyle = trail;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(a.x, a.y);
+      g.lineTo(here.x, here.y);
+      g.stroke();
+    }
     if (visited.length > 1) {
       g.strokeStyle = 'rgba(240,233,214,.3)';
       g.lineWidth = 1.2;
@@ -621,7 +765,8 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       hits.push({ type: 'system', id: stub.id, x: p.x, y: p.y, r: 22 });
     }
 
-    const size = clamp(24 + cam.s * 1.1, 28, 66);
+    const size = clamp(cam.s * 2.6 + 8, 9, 66);
+    const far = cam.s < 5;
     for (const id of Object.keys(known)) {
       const s = getSystem(gs.baseSeedInt, id);
       if (!s) continue;
@@ -687,6 +832,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         g.fill();
       });
       const selected = id === gs.selectedSystemId;
+      if ((far && !isHere && !selected && hover?.id !== id) || (been && far && !isHere)) { hits.push({ type: 'system', id, x: p.x, y: p.y, r: 14 }); continue; }
       if (isHere || selected || hover?.id === id || cam.s > 27) {
         text(s.name, p.x, p.y + 25, selected ? BRASS : isHere ? VELLUM : 'rgba(240,233,214,.72)', isHere || selected ? 14 : 12, 'center', isHere || selected ? 600 : 500);
       }
@@ -727,6 +873,15 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       }
     }
 
+    if (cam.s < 5) {
+      const f = (clock * 0.6) % 1;
+      g.strokeStyle = `rgba(240,233,214,${1 - f})`;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(here.x, here.y, 6 + f * 26, 0, 7);
+      g.stroke();
+      text('You are here', here.x, here.y + 40, VELLUM, 13, 'center', 600);
+    }
     if (!warp) {
       const t = gs.selectedSystemId ? getSystem(gs.baseSeedInt, gs.selectedSystemId).pos : null;
       const angle = t ? Math.atan2(t.y - sys.pos.y, t.x - sys.pos.x) + Math.PI / 2 : 0.6;
@@ -739,7 +894,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
 
   /** The chart's ruled border: light-years along each edge, sliding as you pan. */
   function drawRule(alpha) {
-    const step = cam.s > 30 ? 5 : cam.s > 10 ? 10 : cam.s > 4 ? 20 : 50;
+    const step = cam.s > 30 ? 5 : cam.s > 10 ? 10 : cam.s > 4 ? 20 : cam.s > 1.5 ? 50 : 100;
     const c = centre();
     g.save();
     g.globalAlpha = alpha * 0.8;
@@ -964,7 +1119,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
   function zoomBy(factor, at) {
     if (mode === 'galaxy') {
       const c = centre();
-      const next = clamp(cam.s * factor, GALAXY_MIN, GALAXY_MAX);
+      const next = clamp(cam.s * factor, galaxyMin(gs.baseSeedInt), GALAXY_MAX);
       const pos = galaxyPos || { ...gs.currentSystem().pos };
       // keep the point under the cursor still
       const wx = pos.x + (at.x - c.x) / cam.s;
@@ -1070,12 +1225,30 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     setInsets(next) { insetTarget = next; },
     recentre() {
       galaxyPos = null;
+      userZoom = 1;
+      if (mode === 'galaxy') galaxyScale = clamp(Math.min(freeW(), freeH()) / (gs.sensorRange() * 2.5), 8, 26);
       move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 0.6 };
     },
+    /** The zoom buttons: one step in or out around the middle of the view. */
+    zoomStep(factor) {
+      if (!canSteer() || move) return;
+      if (mode === 'galaxy' && factor > 1 && cam.s >= GALAXY_MAX * 0.97) { handlers.onDive('system'); return; }
+      zoomBy(factor, centre());
+      if (mode === 'galaxy') move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 0.35 };
+    },
+    /** Pulls all the way out to see the whole spiral. */
+    wholeGalaxy() {
+      galaxyPos = isSpiral(gs.baseSeedInt) ? { x: 0, y: 0 } : null;
+      const extLy = galaxyShape(gs.baseSeedInt).R * GRID_LY * 1.08;
+      galaxyScale = isSpiral(gs.baseSeedInt) ? clamp(Math.min(freeW(), freeH()) / (extLy * 2), galaxyMin(gs.baseSeedInt), 4) : galaxyMin(gs.baseSeedInt);
+      mode = 'galaxy';
+      move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 1.8 };
+    },
+    view: () => mode,
     /** Zooms the chart out far enough to see where the bearings cross. */
     overview() {
       galaxyPos = null;
-      galaxyScale = clamp(Math.min(freeW(), freeH() * 1.4) / 260, GALAXY_MIN, 6);
+      galaxyScale = clamp(Math.min(freeW(), freeH() * 1.4) / 260, galaxyMin(gs.baseSeedInt), 6);
       mode = 'galaxy';
       move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 1.6 };
     },
@@ -1094,7 +1267,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       if (reducedMotion()) { done?.(); return; }
       scanFx = { k: 0, done };
     },
-    drill(done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 0.85, color: BRASS, done }; },
+    drill(done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 0.85, color: BRASS, debris: true, done }; },
     sample(life, done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 1.3, color: chemColor(life.biochemistry), done }; },
     collapse() { if (!reducedMotion()) shake = 1; },
     busy: () => !!(warp || surveyFx || scanFx || beam),

@@ -63,7 +63,7 @@ export function runPass(save, planet, baseSeedInt, options) {
     for (const m of Object.keys(save.drill.hopper)) save.drill.hopper[m] *= keep;
     const { hauled } = haul(save);
     save.sealedSites[planet.id] = 'collapsed';
-    return { ok: true, collapsed: true, hauled };
+    return { ok: true, collapsed: true, hauled, passes: preview.pass + 1 };
   }
   for (const [m, g] of Object.entries(preview.gain)) save.drill.hopper[m] = (save.drill.hopper[m] || 0) + g;
   save.drill.pass += 1;

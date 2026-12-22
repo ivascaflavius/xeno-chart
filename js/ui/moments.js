@@ -3,7 +3,9 @@ import { el } from './components/dom.js';
 import { button, dialog, para, liveCanvas, amounts } from './components/kit.js';
 import { drawLife, chemColor } from '../render/lifeArt.js';
 import { canAffordChoice } from '../systems/events.js';
-import { BEARINGS_TO_PINPOINT } from '../data/constants.js';
+const FAMILY_NAME = {
+  carbon: 'carbon', silicon: 'silicon', mirror: 'mirror', polymer: 'polymer',
+};
 
 const STAGE_LINE = {
   microbial: 'Single cells, and a great many of them.',
@@ -23,9 +25,13 @@ const CHEM_LINE = {
 export function showSpecimen(result, onClose) {
   const { life } = result;
   const lines = [CHEM_LINE[life.biochemistry], STAGE_LINE[life.stage]];
+  const carbon = result.family === 'carbon';
+  const target = carbon ? 'the Origin' : `the origin of ${FAMILY_NAME[result.family]} life`;
   let quest = null;
-  if (result.pinpointed) quest = 'Three bearings cross at one star. The Origin is on your chart.';
-  else if (result.gainedBearing) quest = `Its genome points home. Bearing ${result.bearings} of ${BEARINGS_TO_PINPOINT} toward the Origin.`;
+  if (result.origin) quest = `This is where ${FAMILY_NAME[result.family]} life began. One of the four Origins found.`;
+  else if (result.pinpointed) quest = `${result.needed === 3 ? 'Three' : 'Two'} bearings cross at one star. ${carbon ? 'The Origin' : `The origin of ${FAMILY_NAME[result.family]} life`} is on your chart.`;
+  else if (result.gainedBearing) quest = `Its genome points home. Bearing ${result.bearings} of ${result.needed} toward ${target}.`;
+  if (!carbon && !result.origin && result.bearings === 1 && result.gainedBearing) quest += ' It did not come from the carbon Origin: this is a separate hunt.';
   dialog((close) => [
     liveCanvas('specimen-art', (g, w, h, t) => {
       const R = Math.min(w, h) * 0.41;
@@ -53,7 +59,7 @@ export function showSpecimen(result, onClose) {
       para(result.isNew ? 'New to science.' : 'You have met its kind before.', 'dim'),
       para(lines.join(' ')),
       result.contact ? para(result.contact.text, result.contact.hostile ? 'bad' : 'good') : null,
-      quest ? para(quest, 'good strong') : null,
+      quest ? el('p', { className: 'strong', style: `color:${chemColor(life.biochemistry)}`, text: quest }) : null,
       button('Continue', () => { close(); onClose?.(); }, { kind: 'primary' }),
     ]),
   ], { className: 'specimen', dismissable: false });

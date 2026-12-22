@@ -3,7 +3,9 @@ import { el } from '../components/dom.js';
 import {
   page, button, iconOnly, para, choices, confirm, dialog, liveCanvas, fact, copyText, tabs,
 } from '../components/kit.js';
-import { SAVE_SLOT_COUNT, HULL_COLORS, SHIP_CLASSES, LIFE_SUPPORT_COUNTDOWN_CYCLES } from '../../data/constants.js';
+import {
+  SAVE_SLOT_COUNT, HULL_COLORS, SHIP_CLASSES, LIFE_SUPPORT_COUNTDOWN_CYCLES, LIFE_FAMILIES,
+} from '../../data/constants.js';
 import * as saveManager from '../../save/saveManager.js';
 import { isSupported as hapticsSupported } from '../../audio/hapticsManager.js';
 import { drawShip, hullHex } from '../../render/shipArt.js';
@@ -58,6 +60,7 @@ export function mainMenu(gs, stage, root) {
   root.replaceChildren(el('section', { className: 'title-screen' }, [
     el('div', { className: 'title-block' }, [
       el('h1', { text: 'Xeno-Chart' }),
+      el('p', { className: 'tagline', text: 'The search for the first life' }),
       para('Every living thing in this galaxy came from one world. Go and find it.'),
     ]),
     el('div', { className: 'title-actions' }, [
@@ -188,6 +191,12 @@ const ENDINGS = {
   deadlock: () => ['Adrift', 'No fuel, no ore to refine and no beacons left. Next time, save a beacon and leave a system with enough fuel for two jumps.'],
 };
 
+function sideLine(save) {
+  const found = LIFE_FAMILIES.filter((f) => f.key !== 'carbon' && save.originsFound?.[f.key]).map((f) => f.short.toLowerCase());
+  if (!found.length) return null;
+  return para(`You also found where ${found.join(' and ')} life began.`, 'good');
+}
+
 export function gameOver(gs, stage, root) {
   const { save } = gs;
   const [title, text] = (ENDINGS[save.gameOverReason] || ENDINGS['life-support'])(save);
@@ -212,6 +221,7 @@ export function gameOver(gs, stage, root) {
         fact('Species sampled', String(save.stats.lifeFound)), fact('Codex', `${found} of ${all}`),
         fact('Distance', `${save.stats.distanceTraveled.toFixed(0)} ly`), fact('Cycles', String(save.cycle)),
       ]),
+      sideLine(save),
       save.originFound ? null : para(q.pinpointed ? `The Origin was ${away.toFixed(0)} ly away, at ${originSys.name}.` : `You had ${q.count} of ${q.needed} bearings. The Origin is still out there on this seed.`, 'strong'),
     ].filter(Boolean)))),
     el('footer', { className: 'page-foot' }, [
