@@ -142,6 +142,36 @@ await test('a first turn can be played by touch alone', async (use) => {
   return page;
 });
 
+await test('nothing behind a planet shows through it', async (use) => {
+  const page = use(await open(SIZES.phone));
+  await start(page);
+  const seen = await page.evaluate(async () => {
+    const { gs, stage } = window.xeno;
+    gs.scan({ match: 0.95 });
+    const planet = gs.currentSystem().planets.find((p) => p.moonCount > 0);
+    gs.focus('planet', { planetId: planet.id });
+    await new Promise((done) => { setTimeout(done, 5000); });
+    const chart = document.getElementById('chart');
+    const g = chart.getContext('2d');
+    // Whatever colour was used last must not matter to what gets cleared.
+    g.fillStyle = 'rgba(255,255,255,.1)';
+    await new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); });
+    const k = chart.width / chart.clientWidth;
+    const dock = document.querySelector('.dock').getBoundingClientRect().top;
+    const hud = document.querySelector('.hud').getBoundingClientRect().bottom;
+    const [x, y] = [chart.clientWidth / 2, (hud + dock) / 2];
+    // The far half of a moon's orbit crosses this strip, just above the middle of the planet.
+    const strip = g.getImageData((x - 25) * k, (y - 75) * k, 50 * k, 65 * k).data;
+    let ink = 0;
+    for (let i = 3; i < strip.length; i += 4) if (strip[i] > 0) ink += 1;
+    return { ink, view: stage.view() };
+  });
+  assert.equal(seen.view, 'planet');
+  assert.equal(seen.ink, 0);
+  assert.deepEqual(page.errors, []);
+  return page;
+});
+
 await test('the back gesture takes one step at a time, then leaves', async (use) => {
   const page = use(await open(SIZES.phone));
   const at = () => page.evaluate(() => { const { gs } = window.xeno; return gs.screen === 'FLIGHT' ? gs.view : gs.screen; });

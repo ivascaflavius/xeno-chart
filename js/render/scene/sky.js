@@ -123,6 +123,9 @@ export function addSky(st) {
     if (!st.lit || r < 1) return;
     g.save();
     g.globalCompositeOperation = 'destination-out';
+    // Clearing goes by the alpha of the fill, so a see-through colour left over from before would only half clear.
+    g.globalAlpha = 1;
+    g.fillStyle = '#000';
     g.beginPath();
     g.arc(x, y, r, 0, 7);
     g.fill();
