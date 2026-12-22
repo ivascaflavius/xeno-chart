@@ -4,23 +4,50 @@ import { el } from './ui/components/dom.js';
 import { button } from './ui/components/kit.js';
 
 const CHECK_EVERY = 30 * 60 * 1000;
-let prompt = null;
+let prompt = window.installPrompt || null; // index.html catches it if it came early
 let lastCheck = Date.now();
+const watchers = new Set();
+const tell = () => watchers.forEach((fn) => fn());
 
-const standalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Remembered per browser. A page cannot simply ask "am I installed?", so this
+// is pieced together from every sign there is.
+const KEY = 'xeno-chart-installed';
+const remembered = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+const remember = (yes) => { try { if (yes) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
+
+const mode = (name) => window.matchMedia(`(display-mode: ${name})`).matches;
+/** This window is the installed app. The manifest asks for full screen first, so that counts too. */
+const isApp = () => mode('standalone') || mode('fullscreen') || mode('minimal-ui') || navigator.standalone === true;
 const isApple = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; });
-window.addEventListener('appinstalled', () => { prompt = null; });
+// Browsers only offer to install what is not installed, so an offer also means it was removed.
+const offered = () => { remember(false); tell(); };
+if (prompt) remember(false);
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; offered(); });
+window.addEventListener('appinstalled', () => { prompt = null; remember(true); tell(); });
+// Chrome and Edge can be asked outright, through related_applications in the manifest.
+navigator.getInstalledRelatedApps?.().then((apps) => { if (apps.length && !prompt) { remember(true); tell(); } }, () => { /* not allowed here */ });
 
-export const canInstall = () => !!prompt && !standalone();
+/** Runs `fn` whenever installing becomes possible or stops being so. Returns a way to stop listening. */
+export function onInstallChange(fn) { watchers.add(fn); return () => watchers.delete(fn); }
+
+/**
+ * How this player could install the game: 'prompt' (the browser will ask),
+ * 'apple' (by hand, through Share), 'menu' (perhaps, in the browser's own
+ * menu), or null when it is installed already.
+ */
+export function installWay() {
+  if (isApp()) return null;
+  if (prompt) return 'prompt';
+  if (remembered()) return null;
+  return isApple() ? 'apple' : 'menu';
+}
 export async function install() {
   const p = prompt;
-  prompt = null;
+  prompt = null; // each one can be used once; the browser sends another if they change their mind
   await p?.prompt();
+  tell();
 }
-/** Safari has no install prompt, so say where the button is. */
-export const installHint = () => (!standalone() && isApple() ? 'To install: tap Share, then Add to Home Screen.' : null);
 
 function offerUpdate() {
   if (document.querySelector('.update-bar')) return;

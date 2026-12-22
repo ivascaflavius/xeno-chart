@@ -35,6 +35,7 @@ Nobody marks the Origin for you. It circles a living star, it has exactly three 
 - **A codex and a journal** that turn each run into a catalogue, a family tree, a page of statistics and a story you can replay.
 - **A daily chart**, the same for everyone, and any galaxy can be shared with `?seed=`.
 - **A guided first flight** of about three minutes, and illustrated help.
+- **Runs on modest hardware.** Graphics adjust themselves, or pick a level in Settings, where you can also show the frame rate.
 
 | A system and its temperate zone | On a phone |
 |---|---|
@@ -71,7 +72,7 @@ These players use only what the chart shows, but they never misread it. Expect t
 
 The site is the repository root. On GitHub: **Settings → Pages → Deploy from a branch → `main`, `/ (root)`**. All paths are relative, so it also works under another name. If you fork it, change the `og:` addresses in `index.html`.
 
-If you add a file to `js/`, `css/` or `assets/`, add it to the list in `sw.js` too. `npm test` tells you if you forget. There is no version number to change: players who are online always get the live version, and anyone with the game already open is offered the update.
+If you add a file to `js/`, `css/` or `assets/`, add it to the list in `sw.js` too, and scripts also to the `modulepreload` list in `index.html`. `npm test` tells you if you forget. There is no version number to change: players who are online always get the live version, and anyone with the game already open is offered the update.
 
 ## Project structure
 

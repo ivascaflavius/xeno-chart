@@ -1,5 +1,4 @@
 {
-  "id": "./",
   "name": "Xeno-Chart: the search for the first life",
   "short_name": "Xeno-Chart",
   "description": "Chart a living galaxy, follow its genes, and find the world where it all began.",
@@ -12,6 +11,9 @@
   "theme_color": "#060a1a",
   "lang": "en",
   "categories": ["games", "education"],
+  "related_applications": [
+    { "platform": "webapp", "url": "https://ivascaflavius.github.io/xeno-chart/manifest.webmanifest", "id": "https://ivascaflavius.github.io/xeno-chart/" }
+  ],
   "icons": [
     { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "./assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

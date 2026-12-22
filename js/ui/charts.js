@@ -1,6 +1,7 @@
 // Small hand-drawn charts for the codex. Canvas, dark surface, hover or tap
 // for a readout. Text is always vellum or dim, never the series color.
 import { el } from './components/dom.js';
+import { redrawOnResize } from './components/kit.js';
 import { STAR_CLASSES } from '../data/constants.js';
 
 const SURFACE = '#0c1230';
@@ -21,7 +22,7 @@ function frame(title, note, height, draw, hit) {
   const render = () => {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = canvas.clientWidth;
-    if (!w) { requestAnimationFrame(render); return; }
+    if (!w) return;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(height * dpr);
     const g = canvas.getContext('2d');
@@ -44,7 +45,7 @@ function frame(title, note, height, draw, hit) {
   canvas.addEventListener('pointermove', point);
   canvas.addEventListener('pointerdown', point);
   canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; render(); });
-  requestAnimationFrame(render);
+  redrawOnResize(canvas, render);
   return fig;
 }
 
@@ -67,9 +68,9 @@ export function planetScatter(planets) {
   return frame('Every world you scanned', 'Size against surface temperature. Earth is the ring.', 280, (g, w, h, hover) => {
     g.fillStyle = 'rgba(111,240,192,.08)';
     g.fillRect(sx(w, 230), pad.t, sx(w, 330) - sx(w, 230), h - pad.t - pad.b);
-    axisText(g, 'Temperate', (sx(w, 230) + sx(w, 330)) / 2, pad.t + 12);
+    axisText(g, 'Temperate', (sx(w, 230) + sx(w, 330)) / 2, pad.t - 3);
     g.strokeStyle = GRID;
-    for (const v of [30, 100, 300, 1000, 3000]) { g.beginPath(); g.moveTo(sx(w, v), pad.t); g.lineTo(sx(w, v), h - pad.b); g.stroke(); axisText(g, `${v} K`, sx(w, v), h - pad.b + 16); }
+    for (const v of [30, 100, 300, 1000, 3000]) { g.beginPath(); g.moveTo(sx(w, v), pad.t); g.lineTo(sx(w, v), h - pad.b); g.stroke(); axisText(g, `${v} K`, v === 3000 ? w - 2 : sx(w, v), h - pad.b + 16, v === 3000 ? 'right' : 'center'); }
     for (const v of [0.1, 1, 10]) { g.beginPath(); g.moveTo(pad.l, sy(h, v)); g.lineTo(w - pad.r, sy(h, v)); g.stroke(); axisText(g, `${v}×`, pad.l - 8, sy(h, v) + 4, 'right'); }
     axisText(g, 'Earths wide', pad.l + 4, pad.t + 4, 'left');
     // Earth, for scale

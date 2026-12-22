@@ -136,6 +136,9 @@ export function createEmptyGlobal() {
     commanderName: generateDefaultCommanderName(),
     audio: { enabled: true, volume: 0.5, music: true },
     haptics: { enabled: true },
+    // mode: 'auto' | 'low' | 'medium' | 'high'. level, area and at are what Auto found, see render/quality.js
+    graphics: { mode: 'auto', cap: false, fps: false, level: null, area: 0, at: 0 },
+    installDismissed: false,
     // 'YYYY-MM-DD' -> { score, origin, jumps } — best result per daily chart
     daily: {},
     // key -> best value across every run, see systems/records.js

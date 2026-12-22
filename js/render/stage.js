@@ -7,6 +7,8 @@
 // state. Taps come back out through `handlers`.
 
 import { createRenderer } from './gl/renderer.js';
+import { createQuality, ratios } from './quality.js';
+import { useRenderer } from './thumbs.js';
 import {
   planetLook, starLook, starCss, starRadius, planetRadius, hexToRgb,
 } from './looks.js';
@@ -61,6 +63,8 @@ const systemExtent = (sys) => (sys.planets.length ? orbitRadius(sys, sys.planets
 
 export function createStage(glCanvas, canvas, gs, handlers) {
   const renderer = createRenderer(glCanvas);
+  let lit = false; // WebGL is there and its shaders are ready
+  const quality = createQuality(() => gs.global.graphics, () => gs.persistGlobal());
   const g = canvas.getContext('2d');
   const mask = document.createElement('canvas');
   mask.width = 192;
@@ -69,10 +73,8 @@ export function createStage(glCanvas, canvas, gs, handlers) {
 
   let W = 1;
   let H = 1;
-  let quality = 1; // drops when frames run long
   let clock = 0;
   let last = 0;
-  let slowFrames = 0;
   let mode = 'menu';
   let scene = 'menu'; // 'menu' | 'flight'
   let cam = { x: 0, y: 0, s: 14 };
@@ -203,11 +205,11 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     const camX = scene === 'menu' ? clock * 0.12 : cam.x + (W / 2 - c.x) / s;
     const camY = scene === 'menu' ? 11 : cam.y + (H / 2 - c.y) / s;
     const pan = scene === 'menu' ? [clock * 26, 0] : [camX * 15 + (warp ? warp.pan * warp.dx : 0), camY * 15 + (warp ? warp.pan * warp.dy : 0)];
-    if (renderer) {
+    if (lit) {
       drawMask();
       renderer.begin(W, H);
       renderer.sky({
-        cam: [camX, camY], half: [W / 2 / (scene === 'menu' ? 26 : s), H / 2 / (scene === 'menu' ? 26 : s)], pan, time: clock, seed: scene === 'menu' ? 4.2 : (gs.baseSeedInt % 997) / 7, mask, tint, focus, home: scene === 'menu' ? 0 : home,
+        cam: [camX, camY], half: [W / 2 / (scene === 'menu' ? 26 : s), H / 2 / (scene === 'menu' ? 26 : s)], pan, time: clock, seed: scene === 'menu' ? 4.2 : (gs.baseSeedInt % 997) / 7, mask, tint, focus, home: scene === 'menu' ? 0 : home, coarse: quality.spec.nebula,
       });
     }
   }
@@ -217,7 +219,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
   /** WebGL when it is there, otherwise a plain shaded disc so the game stays playable. */
   function planetBody(x, y, r, look, light, reveal) {
     if (r < 0.6 || x + r * 3 < 0 || y + r * 3 < 0 || x - r * 3 > W || y - r * 3 > H) return;
-    if (renderer) { renderer.planet(x, y, r, look, { light, time: clock, reveal }); return; }
+    if (lit) { renderer.planet(x, y, r, look, { light, time: clock, reveal }); return; }
     const rgb = (v, k) => `rgb(${v.map((q) => Math.round(q * 255 * k)).join(',')})`;
     const gr = g.createRadialGradient(x + light[0] * r * 0.5, y + light[1] * r * 0.5, r * 0.1, x, y, r);
     gr.addColorStop(0, reveal > 0.5 ? rgb(look.uA, 1) : '#2a3354');
@@ -229,7 +231,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
   }
   function starBody(x, y, r, look) {
     if (r < 0.6 || x + r * 6 < 0 || y + r * 6 < 0 || x - r * 6 > W || y - r * 6 > H) return;
-    if (renderer) { renderer.star(x, y, r, look, { time: clock }); return; }
+    if (lit) { renderer.star(x, y, r, look, { time: clock }); return; }
     const c = `rgba(${look.uA.map((q) => Math.round(q * 255)).join(',')},`;
     const gr = g.createRadialGradient(x, y, r * 0.3, x, y, r * 2.4);
     gr.addColorStop(0, `${c}1)`);
@@ -649,7 +651,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
 
   /** A soft glow around a star, painted over the scene so it washes gently across nearby worlds. */
   function bloom(x, y, r, color, alpha) {
-    if (r < 1) return;
+    if (r < 1 || !quality.spec.extras) return;
     const R = r * 7;
     const gr = g.createRadialGradient(x, y, r * 0.9, x, y, R);
     gr.addColorStop(0, rgba(color, 0.22 * alpha));
@@ -664,7 +666,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
 
   /** Clears chart lines where a solid body will show through from the canvas below. */
   function erase(x, y, r) {
-    if (!renderer || r < 1) return;
+    if (!lit || r < 1) return;
     g.save();
     g.globalCompositeOperation = 'destination-out';
     g.beginPath();
@@ -1210,11 +1212,42 @@ export function createStage(glCanvas, canvas, gs, handlers) {
 
   // --- the whole galaxy, seen from outside ---
 
-  const galaxyImages = new Map();
-  /** A picture of the spiral, built once per chart from the same density field that places the stars. */
-  function galaxyImage() {
-    const seed = gs.baseSeedInt;
-    if (galaxyImages.has(seed)) return galaxyImages.get(seed);
+  // Both pictures of the spiral come from the density field that places the
+  // stars. That is too much work for one frame, so they are painted a few rows
+  // at a time after launch, and fade in if someone zooms out before they are done.
+  const pictures = { seed: null, glow: null, stars: null, job: null };
+
+  /** The arms with no stars or grain in them, soft enough to stretch across the whole screen. */
+  function* paintGlow(seed) {
+    const { R } = galaxyShape(seed);
+    const N = 256;
+    const ext = R * 1.18;
+    const c = document.createElement('canvas');
+    c.width = N;
+    c.height = N;
+    const q = c.getContext('2d');
+    const img = q.createImageData(N, N);
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const gx = ((i + 0.5) / N * 2 - 1) * ext;
+        const gy = ((j + 0.5) / N * 2 - 1) * ext;
+        const disc = Math.max(0, 1 - Math.hypot(gx, gy) / (R * 1.08));
+        const core = coreFactor(gx, gy);
+        const b = Math.min(1, armness(seed, gx, gy) * (0.35 + 0.65 * disc) + core);
+        const k = (j * N + i) * 4;
+        img.data[k] = 120 + 135 * core;
+        img.data[k + 1] = 138 + 70 * core;
+        img.data[k + 2] = 235 - 60 * core;
+        img.data[k + 3] = 255 * b;
+      }
+      yield;
+    }
+    q.putImageData(img, 0, 0);
+    pictures.glow = { canvas: c, extLy: ext * GRID_LY, since: clock };
+  }
+
+  /** The spiral seen from outside, with every real system as a point. */
+  function* paintStars(seed) {
     const { R } = galaxyShape(seed);
     const N = 420;
     const ext = R * 1.18;
@@ -1246,6 +1279,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         img.data[k + 2] = Math.min(255, 255 * b * (0.95 - 0.35 * warm + pink * 0.4));
         img.data[k + 3] = Math.min(255, 255 * Math.min(1, b * 1.3));
       }
+      yield;
     }
     q.putImageData(img, 0, 0);
     // every real system as a point
@@ -1258,15 +1292,28 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         const pos = getSystemPosition(seed, gx, gy);
         q.fillRect(px(pos.x / GRID_LY) - 0.5, px(pos.y / GRID_LY) - 0.5, 1, 1);
       }
+      yield;
     }
-    const out = { canvas: c, extLy: ext * GRID_LY };
-    galaxyImages.set(seed, out);
-    return out;
+    pictures.stars = { canvas: c, extLy: ext * GRID_LY, since: clock };
+  }
+
+  function* paintBoth(seed) {
+    yield* paintGlow(seed);
+    yield* paintStars(seed);
+  }
+  /** A few milliseconds of painting per frame until both are done. */
+  function paintPictures() {
+    const seed = gs.baseSeedInt;
+    if (!isSpiral(seed)) return;
+    if (pictures.seed !== seed) Object.assign(pictures, { seed, glow: null, stars: null, job: paintBoth(seed) });
+    if (!pictures.job || warp) return;
+    const until = performance.now() + 3;
+    while (performance.now() < until) if (pictures.job.next().done) { pictures.job = null; return; }
   }
 
   /** Motes drifting past at different depths, so panning the chart feels like moving through something. */
   function drawDust(alpha) {
-    if (reducedMotion()) return;
+    if (reducedMotion() || !quality.spec.extras) return;
     g.save();
     g.globalCompositeOperation = 'lighter';
     const n = Math.round(clamp((W * H) / 15000, 24, 80));
@@ -1297,46 +1344,14 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     g.restore();
   }
 
-  const glows = new Map();
-  /** The same arms with no stars or grain in them, soft enough to stretch across the whole screen. */
-  function galaxyGlow() {
-    const seed = gs.baseSeedInt;
-    if (glows.has(seed)) return glows.get(seed);
-    const { R } = galaxyShape(seed);
-    const N = 256;
-    const ext = R * 1.18;
-    const c = document.createElement('canvas');
-    c.width = N;
-    c.height = N;
-    const q = c.getContext('2d');
-    const img = q.createImageData(N, N);
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const gx = ((i + 0.5) / N * 2 - 1) * ext;
-        const gy = ((j + 0.5) / N * 2 - 1) * ext;
-        const disc = Math.max(0, 1 - Math.hypot(gx, gy) / (R * 1.08));
-        const core = coreFactor(gx, gy);
-        const b = Math.min(1, armness(seed, gx, gy) * (0.35 + 0.65 * disc) + core);
-        const k = (j * N + i) * 4;
-        img.data[k] = 120 + 135 * core;
-        img.data[k + 1] = 138 + 70 * core;
-        img.data[k + 2] = 235 - 60 * core;
-        img.data[k + 3] = 255 * b;
-      }
-    }
-    q.putImageData(img, 0, 0);
-    const out = { canvas: c, extLy: ext * GRID_LY };
-    glows.set(seed, out);
-    return out;
-  }
-
   function drawWholeGalaxy(alpha, glow = false) {
-    if (!isSpiral(gs.baseSeedInt) || alpha <= 0.01) return;
-    const { canvas: img, extLy } = glow ? galaxyGlow() : galaxyImage();
+    const pic = glow ? pictures.glow : pictures.stars;
+    if (!pic || alpha <= 0.01 || pictures.seed !== gs.baseSeedInt) return;
+    const { canvas: img, extLy, since } = pic;
     const a = toPx({ x: -extLy, y: -extLy });
     const size = extLy * 2 * cam.s;
     g.save();
-    g.globalAlpha = alpha * 0.85;
+    g.globalAlpha = alpha * 0.85 * smooth(0, 0.6, clock - since);
     g.globalCompositeOperation = 'lighter';
     g.drawImage(img, a.x, a.y, size, size);
     g.restore();
@@ -1690,8 +1705,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!w || !h) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const glDpr = Math.min(dpr, 1.6) * quality;
+    const { gl: glDpr, chart: dpr } = ratios(quality.spec, w, h, window.devicePixelRatio || 1);
     W = w;
     H = h;
     const bw = Math.round(w * dpr);
@@ -1702,14 +1716,75 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     if (glCanvas.width !== gw || glCanvas.height !== gh) { glCanvas.width = gw; glCanvas.height = gh; }
   }
 
+  // Pages cover the scene, so there is no point in drawing it sixty times a
+  // second under a blur. One last frame is kept as a small, soft picture.
+  const still = document.createElement('canvas');
+  still.id = 'still';
+  still.setAttribute('aria-hidden', 'true');
+  still.hidden = true;
+  canvas.after(still);
+  let covered = false;
+  let paused = false;
+  let onReady = null;
+  const moving = () => !!(warp || surveyFx || scanFx || beam || cargo || probe);
+
+  function freeze() {
+    // Shrinking in halves averages the picture, which is what makes it look blurred.
+    let from = [glCanvas, canvas];
+    const small = Math.max(28, W / 14); // each of its pixels covers fourteen on screen
+    let w = Math.max(small, W / 2);
+    let h = Math.round((w * H) / W);
+    while (true) {
+      const c = w <= small ? still : document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w));
+      c.height = Math.max(1, Math.round(h));
+      const q = c.getContext('2d');
+      q.fillStyle = INK;
+      q.fillRect(0, 0, c.width, c.height);
+      for (const f of from) q.drawImage(f, 0, 0, c.width, c.height);
+      if (c === still) break;
+      from = [c];
+      w = Math.max(small, w / 2);
+      h = (w * H) / W;
+    }
+    paused = true;
+    still.hidden = false;
+    document.body.classList.add('scene-still');
+  }
+  /** Runs again. Under a page the old picture stays up until the next one replaces it. */
+  function resume() {
+    if (!covered) { still.hidden = true; document.body.classList.remove('scene-still'); }
+    if (!paused) return;
+    paused = false;
+    last = 0;
+    quality.rest();
+    requestAnimationFrame(frame);
+  }
+
+  let meter = null;
+  function drawMeter() {
+    if (!gs.global.graphics.fps) { meter?.remove(); meter = null; return; }
+    if (!meter) { meter = document.createElement('div'); meter.id = 'meter'; document.body.append(meter); }
+    const label = `${quality.fps || '…'} fps, ${quality.level}, ${glCanvas.width} × ${glCanvas.height}`;
+    if (meter.textContent !== label) meter.textContent = label;
+  }
+
   function frame(now) {
+    if (paused) return;
+    // About sixty a second on faster screens. At 60 Hz this never skips one.
+    if (quality.capped && last && now - last < 10.5) { requestAnimationFrame(frame); return; }
+    if (!lit && renderer && !renderer.failed) {
+      lit = renderer.poll();
+      if (lit) useRenderer(renderer);
+      else if (onReady) { requestAnimationFrame(frame); return; } // the loading screen is still up
+    } else if (lit && renderer.gl.isContextLost()) lit = false;
     const raw = last ? (now - last) / 1000 : 0.016;
     last = now;
     const dt = Math.min(0.05, raw);
     clock += dt;
-    if (raw > 0.034 && raw < 0.5) slowFrames += 1; else slowFrames = Math.max(0, slowFrames - 0.5);
-    if (slowFrames > 45 && quality > 0.45) { quality *= 0.78; slowFrames = 0; }
+    quality.frame(raw, (canvas.clientWidth * canvas.clientHeight) || 1);
     resize();
+    drawMeter();
 
     for (const k of ['l', 'r', 't', 'b']) insets[k] += (insetTarget[k] - insets[k]) * (1 - Math.exp(-dt * 8));
     for (const [fx, d] of [[surveyFx, 1.5], [scanFx, 1.8], [beam, beam?.d || 1], [cargo, cargo?.d || 1], [probe, 2.7], [arrival, 3.4]]) if (fx) fx.k += dt / d;
@@ -1725,11 +1800,12 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     const ratio = canvas.width / W;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, W, H);
-    if (!renderer) { g.fillStyle = INK; g.fillRect(0, 0, W, H); }
+    if (!lit) { g.fillStyle = INK; g.fillRect(0, 0, W, H); }
     hits = [];
 
     if (scene === 'flight' && gs.save) {
       if (warp) stepWarp(dt); else stepCamera(dt);
+      paintPictures();
       if (shake > 0) {
         const c = 14 * shake * shake;
         g.translate(Math.sin(clock * 91) * c, Math.cos(clock * 77) * c);
@@ -1750,6 +1826,8 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       drawSky();
       drawMenu();
     }
+    if (onReady) { const f = onReady; onReady = null; quality.rest(); f(); }
+    if (covered && !moving()) { freeze(); return; }
     requestAnimationFrame(frame);
   }
 
@@ -1971,7 +2049,13 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         kind: 'gather', k: 0, d: 2.4, lost: {}, saved, from, done,
       };
     },
-    busy: () => !!(warp || surveyFx || scanFx || beam || cargo || probe),
+    busy: moving,
+    /** Tells the stage a page is over it. It finishes what is moving, then rests. */
+    cover(yes) { covered = yes; resume(); },
+    /** Calls back after the first full frame. `progress()` is 0..1 until then. */
+    whenReady(fn) { onReady = fn; },
+    progress: () => (renderer && !renderer.failed ? renderer.progress() : 1),
+    get level() { return quality.level; },
     screenPos: (pos) => toPx(pos),
     get hits() { return hits; },
   };

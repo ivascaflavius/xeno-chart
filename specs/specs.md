@@ -8,7 +8,66 @@ both desktop (mouse) and mobile (touch) from the first build.
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
 
-## 0000. Fourth pass (December 2026) — read this first
+## 00000. Fifth pass (December 2026) — read this first
+
+Screens, speed and tuning. No rules or save changes: `SAVE_VERSION` stays 4.
+`global` gains `graphics` and `installDismissed`. Where this disagrees with
+anything below, this wins.
+
+**Loading.** `index.html` holds a loading screen that needs no other file, and
+preloads every script (`npm test` checks the list). Shaders are started together
+and polled with `KHR_parallel_shader_compile` (`renderer.poll()`), never waited
+for: on Windows each one is translated for Direct3D, which is slow. The screen
+lifts on the first full frame. Offline storage starts a moment later.
+
+**One WebGL context.** Thumbnails and portraits come from `renderer.shoot()`, which
+draws off screen with the scene's own shaders. Do not create a second renderer.
+
+**Quality.** `render/quality.js`. Auto starts high and drops a level when a
+typical frame takes over 21.5 ms twice running. It remembers what worked for
+that window size, and tries a step up after a week. Levels cap the WebGL
+canvas by pixel count, not only by pixel ratio, so ultrawides are covered. Chart
+text never goes below one pixel per CSS pixel. Low also drops dust and bloom.
+
+**Resting.** `stage.cover(true)` when a page is up: moving things finish, one
+frame is kept as a small soft picture (`#still`), and the loop stops. Do not use
+`backdrop-filter` over the scene.
+
+**Galaxy pictures** are painted about 3 ms per frame after launch
+(`paintPictures`), not on the first zoom out.
+
+**Tuning.** Always says warmer or colder: colour, a heat bar, a word, ticks that
+speed up (vibration and sound), and the trend of the last movement. It never says
+which direction. At a good match the pad closes in three times and a drag
+moves the point a third as far. Bands have a little slack on the way down
+(`systems/tuning.js`). **The panel must not change height while tuning**: the
+pad would move under the finger and change the match.
+
+**Dock.** `dock-top` (name), `dock-body` (scrolls), `dock-foot` (actions). A card is
+a list of nodes: the first is the title, and a trailing `.actions` is the foot. On
+phones it is a sheet with three heights (`peek`, `half`, `full`), pulled by the
+grip. `.desk-only` hides on phones, and `short` labels take over there. Touch
+screens have no + and − buttons.
+
+**Icons.** A resource is always drawn with `badge()` (`ui/components/icons.js`): its
+glyph in its own colour on a dark ringed disc, on gold buttons too. Glyphs fill
+about 20 of their 24 units, centred, so they look the same size. Icons for
+actions use `icon()` and take the colour of their label.
+
+**Wide screens.** Pages marked `broad` spread out from 1200 px, and again from
+2200 px. The codex shows entries in a side pane instead of a dialog.
+
+**Still canvases** (charts, the route) redraw through `redrawOnResize()`, so
+turning a phone never stretches them. `index.html` carries `darkreader-lock`:
+the game is dark already, and that extension recolours it badly.
+
+**Title screen.** Every entry has an icon. Installing is offered in the top right
+corner until it is dismissed, and always in Settings. Both vanish once the game
+is installed (`installWay()` in `pwa.js`). The manifest has no `id` on purpose:
+it then defaults to `start_url`, where `"./"` would name the whole domain. If the
+site moves, update `related_applications`.
+
+## 0000. Fourth pass (December 2026)
 
 Where this disagrees with anything below, this wins. `SAVE_VERSION` is 4. A run
 carries `rules`: runs started before this pass keep `rules: 3` and finish under
@@ -1208,4 +1267,4 @@ insurance for a project without a dedicated QA process behind it.
 
 No multiplayer, no combat system, no real-time/background simulation, no server
 backend, no external asset dependencies (all art is generated SVG, all audio is
-generated/synthesized or omitted rather than fetched from a URL).
+generated/synthesized or omitted rather than fetched from a URL).

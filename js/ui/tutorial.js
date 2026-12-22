@@ -20,7 +20,7 @@ export function coachStep(gs) {
       key: 'done', n: TOTAL, title: 'That is the whole loop', text: 'Scan, sample, drill, jump. Every sample rules out more stars, until one is left. Good hunting.', next: 'Finish',
     };
   }
-  if (!quality) return { key: 'scan', n: 1, title: 'Listen to this system', text: 'Tap Scan system, then drag the point around until the static clears. Lift your finger when it says Clean.', target: 'scan' };
+  if (!quality) return { key: 'scan', n: 1, title: 'Listen to this system', text: 'Tap Scan system, then drag the point and follow the heat. Lift your finger when it says Clean.', target: 'scan' };
   if (quality === 'rough') return { key: 'rescan', n: 1, title: 'Still some static', text: 'Something is hiding in it. Scan again and get closer, or let the ship auto-tune.', target: 'scan' };
   if (!sampled) {
     const alive = here.planets.find((p) => gs.lifeVisible(p));
@@ -79,6 +79,7 @@ export function coachCard(gs, stage, redraw) {
 export function markTarget(gs, root) {
   root.querySelectorAll('.lit').forEach((n) => n.classList.remove('lit'));
   const target = coachStep(gs)?.target;
-  if (target) root.querySelector(`[data-coach="${CSS.escape(target)}"]`)?.classList.add('lit');
+  // the same action can be offered twice, such as the arrow and the button back to the chart
+  if (target) root.querySelectorAll(`[data-coach="${CSS.escape(target)}"]`).forEach((n) => n.classList.add('lit'));
   if (target?.startsWith('planet-') && coachStep(gs).key === 'site') root.querySelector('[data-coach="fill"]')?.classList.add('lit');
 }

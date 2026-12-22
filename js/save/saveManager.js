@@ -59,6 +59,7 @@ function normalizeGlobal(global) {
     ...global,
     audio: { ...empty.audio, ...global.audio },
     haptics: { ...empty.haptics, ...global.haptics },
+    graphics: { ...empty.graphics, ...global.graphics },
     achievements: global.achievements || {},
     daily: global.daily || {},
     records: global.records || {},

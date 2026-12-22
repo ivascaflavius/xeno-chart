@@ -1,18 +1,20 @@
 // The handful of pieces every screen is built from.
 import { el } from './dom.js';
-import { icon } from './icons.js';
+import { icon, badge as resBadge } from './icons.js';
 
 const chips = (note) => [].concat(note || []).reduce((n, q) => n + (q?.querySelectorAll?.('.amount').length || 0), 0);
 
 // With three or more amounts the label goes on one line and the amounts on the next.
 export const button = (label, onClick, {
-  kind = '', iconName, disabled = false, note, title,
+  kind = '', iconName, disabled = false, note, title, short,
 } = {}) => el('button', {
   className: `btn ${kind}${chips(note) > 2 ? ' stacked' : ''}`, disabled, onClick, title, type: 'button',
 }, [
   el('span', { className: 'btn-head' }, [
-    iconName ? el('span', { className: 'btn-icon', html: icon(iconName, 18) }) : null,
-    el('span', { className: 'btn-label', text: label }),
+    iconName ? el('span', { className: 'btn-icon', html: icon(iconName, 20) }) : null,
+    // `short` takes over on phones, where three buttons share one row
+    el('span', { className: `btn-label${short ? ' long' : ''}`, text: label }),
+    short ? el('span', { className: 'btn-label short', text: short, 'aria-hidden': 'true' }) : null,
   ]),
   note ? el('span', { className: 'btn-note' }, [].concat(note)) : null,
 ]);
@@ -31,7 +33,7 @@ export function amounts(map, { plain = false } = {}) {
     const n = Math.abs(v) < 10 && v % 1 ? Math.abs(v).toFixed(1).replace(/\.0$/, '') : Math.round(Math.abs(v));
     const sign = plain ? '' : v < 0 ? '−' : '+';
     return el('span', { className: `amount res-${k}${!plain && v < 0 ? ' down' : ''}`, title: RES_LABEL[k] }, [
-      el('span', { html: icon(k, 14) }),
+      el('span', { html: resBadge(k) }),
       el('span', { text: `${sign}${n}` }),
       el('span', { className: 'sr', text: ` ${RES_LABEL[k]}` }),
     ]);
@@ -60,6 +62,7 @@ export function tabs(defs, render) {
     strip.replaceChildren(...defs.map(([k, label]) => el('button', {
       className: `tab${k === key ? ' on' : ''}`, role: 'tab', 'aria-selected': String(k === key), text: label, onClick: () => pick(k), type: 'button',
     })));
+    body.dataset.tab = key;
     body.replaceChildren(...[].concat(render(key)));
   };
   pick(defs[0][0]);
@@ -128,6 +131,16 @@ export function liveCanvas(className, draw) {
   };
   requestAnimationFrame(loop);
   return canvas;
+}
+
+/** Draws a still canvas once it has a width, and again whenever that changes. Otherwise turning a phone stretches it. */
+export function redrawOnResize(canvas, draw) {
+  let width = 0;
+  new ResizeObserver(() => {
+    if (!canvas.clientWidth || canvas.clientWidth === width) return;
+    width = canvas.clientWidth;
+    draw();
+  }).observe(canvas);
 }
 
 export async function copyText(text, btn) {

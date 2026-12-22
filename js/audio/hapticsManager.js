@@ -39,6 +39,16 @@ export function vibrateWarning() {
   vibrate([50, 100, 50, 100, 50]);
 }
 
+/** One short tick while tuning. Under about 10 ms most phone motors do not move at all. */
+export function vibrateTick(strength = 0) {
+  vibrate(10 + Math.round(strength * 8));
+}
+
+/** The lock: two firm beats, unlike any tick. */
+export function vibrateLock() {
+  vibrate([28, 50, 40]);
+}
+
 export function vibrateModuleAlert() {
   vibrate([30]);
 }

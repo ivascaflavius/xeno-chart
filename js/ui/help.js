@@ -5,7 +5,7 @@ import { el } from './components/dom.js';
 import {
   dialog, button, para, liveCanvas, page, iconOnly,
 } from './components/kit.js';
-import { icon } from './components/icons.js';
+import { badge } from './components/icons.js';
 import { drawLife } from '../render/lifeArt.js';
 import { drawShip } from '../render/shipArt.js';
 
@@ -139,9 +139,9 @@ function zooming(g, w, h, t) {
 
 function flows() {
   const row = (from, to, by) => el('div', { className: 'flow-row' }, [
-    el('span', { className: `flow-end res-${from}` }, [el('span', { html: icon(from, 20) }), el('b', { text: from })]),
+    el('span', { className: `flow-end res-${from}` }, [el('span', { html: badge(from, 26) }), el('b', { text: from })]),
     el('span', { className: 'flow-mid' }, [el('i'), el('small', { text: by })]),
-    el('span', { className: 'flow-end' }, to.map((k) => el('span', { className: `flow-out res-${k}` }, [el('span', { html: icon(k, 20) }), el('b', { text: k })]))),
+    el('span', { className: 'flow-end' }, to.map((k) => el('span', { className: `flow-out res-${k}` }, [el('span', { html: badge(k, 26) }), el('b', { text: k })]))),
   ]);
   return el('div', { className: 'flows' }, [row('ore', ['fuel'], 'Refinery'), row('ice', ['oxygen', 'hydrogen'], 'Electrolysis'), row('water', ['food', 'oxygen'], 'Hydroponics'), row('fuel', ['charge'], 'Reactor')]);
 }
@@ -160,11 +160,15 @@ export const TOPICS = [
   },
   {
     key: 'scan', title: 'Survey, then scan', art: art(tuning),
-    text: ['A survey charts the stars around you and picks up clues. Oxygen is often life, though not always.', 'A scan reads the system you are in. Drag the point until the static clears. Good shows life and wormholes. Clean also enriches deposits, gives hydrogen back and sharpens the bearings you take there.', 'Auto-tune costs extra charge and stops at good.'],
+    text: ['A survey charts the stars around you and picks up clues. Oxygen is often life, though not always.', 'A scan reads the system you are in. Drag the point and follow the heat: colour, sound and small buzzes all say warmer or colder. On a good signal the pad closes in so you can fine-tune. Good shows life and wormholes. Clean also enriches deposits, gives hydrogen back and sharpens the bearings you take there.', 'Auto-tune costs extra charge and stops at good.'],
   },
   {
     key: 'drill', title: 'Drilling', art: art(drilling),
-    text: ['Each pass brings up more and is likelier to bring the shaft down. Nothing is yours until you haul it up, and each planet gets one session.', 'Now and then a pass hits a rich vein: much more ore, and more risk. Fill the hold keeps drilling until the hold is full or air runs low, on safe or nearly safe passes only. It closes the planets it works.'],
+    text: ['Each pass brings up more and is likelier to bring the shaft down. Nothing is yours until you haul it up, and each planet gets one session.', 'Now and then a pass hits a rich vein: much more ore, and more risk. Fill the hold does the safe part for you.'],
+  },
+  {
+    key: 'fill', title: 'Fill the hold',
+    text: ['Drills every planet here with safe or nearly safe passes, one after another, until the hold is full or air runs low.', 'It closes the planets it works, so drill a rich one by hand first to get more from it.'],
   },
   {
     key: 'supplies', title: 'Staying alive', art: flows,
@@ -210,11 +214,13 @@ export const helpButton = (key) => iconOnly('help', `Help: ${TOPICS.find((q) => 
 export function help(gs, stage, root, { onGuide }) {
   const jump = (key) => root.querySelector(`#help-${key}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   root.replaceChildren(page('How to play', () => gs.back(), [
-    el('div', { className: 'help-top' }, [
-      para('Prefer to learn by doing? The guided flight takes about three minutes.'),
-      button('Start a guided flight', onGuide, { kind: 'primary', iconName: 'rocket' }),
+    el('div', { className: 'help-side' }, [
+      el('div', { className: 'help-top' }, [
+        para('Prefer to learn by doing? The guided flight takes about three minutes.'),
+        button('Start a guided flight', onGuide, { kind: 'primary', iconName: 'rocket' }),
+      ]),
+      el('nav', { className: 'filters', 'aria-label': 'Topics' }, TOPICS.map((t) => el('button', { type: 'button', className: 'filter', text: t.title, onClick: () => jump(t.key) }))),
     ]),
-    el('nav', { className: 'filters', 'aria-label': 'Topics' }, TOPICS.map((t) => el('button', { type: 'button', className: 'filter', text: t.title, onClick: () => jump(t.key) }))),
-    ...TOPICS.map((t) => el('section', { className: 'help', id: `help-${t.key}` }, [el('h2', { text: t.title }), ...body(t)])),
-  ], { wide: false }));
+    el('div', { className: 'help-topics' }, TOPICS.map((t) => el('section', { className: 'help', id: `help-${t.key}` }, [el('h2', { text: t.title }), ...body(t)]))),
+  ], { className: 'broad help-page' }));
 }

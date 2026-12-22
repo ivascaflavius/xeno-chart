@@ -39,6 +39,8 @@ const OVER_FLIGHT = new Set(['PAUSED', 'SHIP', 'CODEX', 'JOURNAL', 'GAME_OVER', 
 function showFatalError(err) {
   console.error('Xeno-Chart fatal error:', err);
   const ui = document.getElementById('ui');
+  document.getElementById('boot')?.remove();
+  document.querySelectorAll('.veil').forEach((v) => v.remove()); // or the Reload button sits under a dialog
   if (!ui || ui.dataset.failed) return;
   ui.dataset.failed = '1';
   ui.className = 'on-page';
@@ -47,6 +49,22 @@ function showFatalError(err) {
 }
 window.addEventListener('error', (e) => showFatalError(e.error || e.message));
 window.addEventListener('unhandledrejection', (e) => showFatalError(e.reason));
+
+/** Moves the loading screen along while the shaders compile, and lifts it on the first full frame. */
+function loading(stage, then) {
+  const cover = document.getElementById('boot');
+  const bar = cover?.querySelector('.bar i');
+  const step = setInterval(() => { if (bar) bar.style.transform = `scaleX(${0.3 + 0.7 * stage.progress()})`; }, 120);
+  stage.whenReady(() => {
+    clearInterval(step);
+    clearTimeout(window.bootTimer);
+    if (cover) {
+      cover.classList.add('done');
+      setTimeout(() => cover.remove(), 600);
+    }
+    then();
+  });
+}
 
 function boot() {
   const ui = document.getElementById('ui');
@@ -84,7 +102,8 @@ function boot() {
     ui.scrollTop = 0;
     const result = SCREENS[screen](gs, stage, ui);
     if (screen === 'FLIGHT') live = result;
-    else if (!OVERLAYS.has(screen) && !OVER_FLIGHT.has(screen)) stage.setInsets({ l: 0, r: 0, t: 0, b: 0 });
+    stage.cover(!['FLIGHT', 'MAIN_MENU'].includes(screen));
+    if (screen !== 'FLIGHT' && !OVERLAYS.has(screen) && !OVER_FLIGHT.has(screen)) stage.setInsets({ l: 0, r: 0, t: 0, b: 0 });
     gs.justLaunched = false;
     if (screen === 'GAME_OVER' && gs.justEnded) {
       gs.justEnded = false;
@@ -124,7 +143,7 @@ function boot() {
     } else if (!['FLIGHT', 'MAIN_MENU', 'GAME_OVER'].includes(gs.screen)) gs.back();
   });
   gs.show('MAIN_MENU');
-  startPwa();
+  loading(stage, () => setTimeout(startPwa, 2500)); // storing the game for offline play can wait until it runs
   // For the browser console and automated play-throughs.
   window.xeno = { gs, stage };
 }

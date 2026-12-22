@@ -1,5 +1,5 @@
 import { el } from '../components/dom.js';
-import { icon } from '../components/icons.js';
+import { icon, badge } from '../components/icons.js';
 import {
   page, button, amounts, para, liveCanvas,
 } from '../components/kit.js';
@@ -21,7 +21,7 @@ const store = (save, key) => {
   const v = getAmount(save, key);
   const cap = capFor(save, key);
   return el('div', { className: `store res-${key}` }, [
-    el('span', { html: icon(key, 16) }), el('span', { text: key }),
+    el('span', { html: badge(key, 22) }), el('span', { text: key }),
     el('span', { className: 'bar' }, [el('i', { className: 'left', style: `width:${(v / cap) * 100}%` })]),
     el('span', { className: 'num', text: `${Math.round(v)}/${cap}` }),
   ]);
@@ -64,7 +64,7 @@ export function render(gs, stage, root) {
       el('section', {}, [
         el('div', { className: 'title-row' }, [el('h2', { text: 'Modules' }), helpButton('supplies')]),
         el('ul', { className: 'modules' }, getModuleStatuses(save).map((m) => el('li', { className: m.disabled ? 'bad' : m.active ? 'on' : '' }, [
-          el('span', { className: 'flow', html: `${icon(m.input, 15)}<svg viewBox="0 0 24 10" width="22"><path d="M1 5h20m-5-4 5 4-5 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>${icon(m.output, 15)}` }),
+          el('span', { className: 'flow', html: `${badge(m.input, 22)}<svg viewBox="0 0 24 10" width="22"><path d="M1 5h20m-5-4 5 4-5 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>${badge(m.output, 22)}` }),
           el('b', { text: m.label }), el('span', { className: 'dim', text: m.state }),
         ]))),
         el('div', { className: 'actions' }, [
@@ -86,7 +86,7 @@ export function render(gs, stage, root) {
           ...save.upgrades.map((k) => UPGRADES.find((u) => u.key === k)).map((u) => el('li', {}, [el('b', { text: u.label }), el('span', { className: 'dim', text: u.effect })])),
         ]),
       ]),
-    ].filter(Boolean), { wide: true }));
+    ].filter(Boolean), { wide: true, className: 'broad ship-page' }));
   };
   draw();
 }

@@ -5,12 +5,12 @@ import { rngFor } from '../procgen/prng.js';
 import { familyOf } from '../procgen/origins.js';
 
 export const CLUES = {
-  oxygen: { label: 'Oxygen', iconName: 'dna', text: 'Oxygen in the light. Often life, sometimes only chemistry.' },
+  oxygen: { label: 'Oxygen', iconName: 'oxygen', text: 'Oxygen in the light. Often life, sometimes only chemistry.' },
   odd: { label: 'Odd chemistry', iconName: 'atom', text: 'Compounds that carbon life does not make.' },
   radio: { label: 'Radio chatter', iconName: 'beacon', text: 'A signal with a pattern in it.' },
-  water: { label: 'Water', iconName: 'water', text: 'Water vapour: food and air for the taking.' },
-  metals: { label: 'Metals', iconName: 'ore', text: 'Strong metal lines: plenty of ore.' },
-  hydrogen: { label: 'Hydrogen', iconName: 'hydrogen', text: 'Hydrogen from a giant planet.' },
+  water: { label: 'Water', iconName: 'water', res: 'water', text: 'Water vapour: food and air for the taking.' },
+  metals: { label: 'Metals', iconName: 'ore', res: 'ore', text: 'Strong metal lines: plenty of ore.' },
+  hydrogen: { label: 'Hydrogen', iconName: 'hydrogen', res: 'hydrogen', text: 'Hydrogen from a giant planet.' },
 };
 
 const SEEN = {

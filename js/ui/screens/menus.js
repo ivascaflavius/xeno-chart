@@ -18,7 +18,10 @@ import { sharePicture } from '../../render/finaleArt.js';
 import { commissionDef } from '../../systems/commissions.js';
 import { pastRuns } from '../charts.js';
 import { routeMap } from '../routeMap.js';
-import { canInstall, install, installHint } from '../../pwa.js';
+import {
+  installWay, install, onInstallChange,
+} from '../../pwa.js';
+import { icon } from '../components/icons.js';
 
 const DAILY = /^daily-(\d{4}-\d{2}-\d{2})$/;
 export const today = () => {
@@ -48,6 +51,34 @@ export function launch(gs, options) {
   ]);
 }
 
+const installSteps = () => dialog((close) => [
+  el('h2', { text: 'Install Xeno-Chart' }), para('Tap Share, then Add to Home Screen.'), para('It opens full screen and plays offline.', 'dim'),
+  el('div', { className: 'actions' }, [button('Got it', close, { kind: 'primary' })]),
+]);
+
+/** A node that keeps up with whether the game can be installed. The browser often decides a moment after the menu is up. */
+function whileInstallable(className, render) {
+  const box = el('div', { className });
+  const draw = () => { const nodes = render(installWay(), draw); box.hidden = !nodes; box.replaceChildren(...(nodes || [])); };
+  draw();
+  const stop = onInstallChange(() => { if (box.isConnected) draw(); else stop(); });
+  return box;
+}
+
+/** The offer in the corner of the title screen, until it is taken or waved away. Settings keeps it for good. */
+const installChip = (gs) => whileInstallable('install-chip', (way, draw) => (gs.global.installDismissed || !['prompt', 'apple'].includes(way) ? null : [
+  el('button', { type: 'button', className: 'install-go', title: 'Install: opens full screen, plays offline', onClick: () => (way === 'prompt' ? install() : installSteps()) }, [
+    el('span', { html: icon('importIcon', 18) }), el('span', { text: 'Install' }),
+  ]),
+  el('button', { type: 'button', className: 'install-no', title: 'Not now. It stays in Settings', 'aria-label': 'Hide the install offer. It stays in Settings', html: icon('close', 14), onClick: () => { gs.global.installDismissed = true; gs.persistGlobal(); draw(); } }),
+]));
+
+const installSetting = () => whileInstallable('install-setting', (way) => (!way ? null : [
+  el('h2', { text: 'Install' }),
+  way === 'menu' ? para('Your browser is not offering it right now. If it can install games, look in its own menu for Install or Add to Home Screen.', 'dim')
+    : button('Install Xeno-Chart', () => (way === 'prompt' ? install() : installSteps()), { iconName: 'importIcon', note: 'full screen, plays offline' }),
+]));
+
 export function mainMenu(gs, stage, root) {
   const latest = gs.latestSlot();
   const run = latest === null ? null : gs.peekSave(latest);
@@ -58,11 +89,12 @@ export function mainMenu(gs, stage, root) {
   const newRun = () => launch(gs, fresh);
 
   const first = shared
-    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', note: 'shared chart' })
+    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', iconName: 'rocket', note: 'shared chart' })
     : run
-      ? button('Continue', () => gs.loadExpedition(latest), { kind: 'primary big', note: `${run.shipName}, ${run.galaxyName}` })
-      : button('Launch', newRun, { kind: 'primary big' });
+      ? button('Continue', () => gs.loadExpedition(latest), { kind: 'primary big', iconName: 'resume', note: `${run.shipName}, ${run.galaxyName}` })
+      : button('Launch', newRun, { kind: 'primary big', iconName: 'rocket' });
   root.replaceChildren(el('section', { className: 'title-screen' }, [
+    installChip(gs),
     el('div', { className: 'title-block' }, [
       el('h1', { text: 'Xeno-Chart' }),
       el('p', { className: 'tagline', text: 'The search for the first life' }),
@@ -70,10 +102,10 @@ export function mainMenu(gs, stage, root) {
     ]),
     el('div', { className: 'title-actions' }, [
       first,
-      shared && run ? button('Continue', () => gs.loadExpedition(latest), { note: run.galaxyName }) : null,
-      shared || run ? button('New expedition', newRun) : null,
-      button('Daily chart', () => launch(gs, { seedInput: `daily-${date}` }), { note: best ? `best ${best.score}` : prettyDate(date) }),
-      button('Custom launch', () => gs.show('NEW_EXPEDITION'), { kind: 'quiet' }),
+      shared && run ? button('Continue', () => gs.loadExpedition(latest), { iconName: 'resume', note: run.galaxyName }) : null,
+      shared || run ? button('New expedition', newRun, { iconName: 'rocket' }) : null,
+      button('Daily chart', () => launch(gs, { seedInput: `daily-${date}` }), { iconName: 'daily', note: best ? `best ${best.score}` : prettyDate(date) }),
+      button('Custom launch', () => gs.show('NEW_EXPEDITION'), { iconName: 'sliders', note: 'your ship, your seed' }),
     ]),
     el('nav', { className: 'title-nav' }, [
       ['save', 'Saves', 'SLOTS'], ['trophy', 'Achievements', 'ACHIEVEMENTS'], ['help', 'How to play', 'HELP'], ['settings', 'Settings', 'SETTINGS'], ['credits', 'Credits', 'CREDITS'],
@@ -144,7 +176,7 @@ export function slots(gs, stage, root) {
           button('Delete', () => confirm('Delete this expedition?', 'This cannot be undone.', 'Delete', () => { gs.deleteSave(i); draw(); }), { kind: 'quiet' }),
         ]),
       ]);
-    })));
+    }), { className: 'slots-page' }));
   };
   draw();
 }
@@ -163,7 +195,19 @@ export function settings(gs, stage, root) {
     toggle('Music', () => global.audio.music !== false, (v) => { global.audio.music = v; }),
     el('div', { className: 'field' }, [el('label', { for: 'volume', text: 'Volume' }), volume]),
     hapticsSupported() ? toggle('Vibration', () => global.haptics.enabled, (v) => { global.haptics.enabled = v; }) : null,
-    canInstall() ? button('Install Xeno-Chart', () => install(), { iconName: 'importIcon', note: 'plays offline' }) : installHint() ? para(installHint(), 'dim') : null,
+    installSetting(),
+    el('section', {}, [
+      el('h2', { text: 'Graphics' }),
+      choices([
+        { key: 'auto', label: 'Auto', note: global.graphics.mode === 'auto' ? `Now using ${stage.level}` : 'Finds what runs smoothly' },
+        { key: 'high', label: 'High', note: 'Sharpest worlds and sky' },
+        { key: 'medium', label: 'Medium', note: 'Softer, much lighter work' },
+        { key: 'low', label: 'Low', note: 'For older graphics cards' },
+      ], global.graphics.mode, (k) => { global.graphics.mode = k; if (k === 'auto') global.graphics.level = null; gs.applyGlobalSettings(); }),
+      toggle('Limit to about 60 frames a second', () => global.graphics.cap, (v) => { global.graphics.cap = v; }),
+      toggle('Show frame rate', () => global.graphics.fps, (v) => { global.graphics.fps = v; }),
+      para('The limit saves battery on screens that refresh faster than that.', 'dim'),
+    ]),
     para('Long animations shorten themselves if your device asks for reduced motion.', 'dim'),
     button('Erase everything', () => confirm('Erase everything?', 'Every save, achievement and daily result on this device. This cannot be undone.', 'Erase', () => {
       saveManager.resetAllData();

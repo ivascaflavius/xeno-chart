@@ -36,10 +36,12 @@ float craters(vec3 p,float f){
   return smoothstep(.0,.75,d)-.35*smoothstep(.8,1.,d)*smoothstep(1.35,1.,d);
 }
 float height(vec3 s){
-  if(uKind<.5) return fbm(s*2.6+uSeed)*.75+craters(s+uSeed*.01,3.2)*.22+craters(s,7.)*.1;
-  if(uKind<1.5) return fbm(s*2.4+uSeed);
-  if(uKind<2.5) return fbm(s*1.9+uSeed+fbm3(s*3.+uSeed)*.8);
-  return fbm(s*3.+uSeed);
+  float h=0.;                                     // one way out: D3D's compiler warns about early returns
+  if(uKind<.5) h=fbm(s*2.6+uSeed)*.75+craters(s+uSeed*.01,3.2)*.22+craters(s,7.)*.1;
+  else if(uKind<1.5) h=fbm(s*2.4+uSeed);
+  else if(uKind<2.5) h=fbm(s*1.9+uSeed+fbm3(s*3.+uSeed)*.8);
+  else h=fbm(s*3.+uSeed);
+  return h;
 }
 void surface(vec3 s,float h){
   emit=0.; emitCol=vec3(0.); gloss=0.;

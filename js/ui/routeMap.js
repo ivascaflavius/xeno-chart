@@ -1,5 +1,6 @@
 // The run as a line across the stars, still or replayed jump by jump.
 import { el } from './components/dom.js';
+import { redrawOnResize } from './components/kit.js';
 import { getSystem } from '../procgen/galaxy.js';
 import { starCss } from '../render/looks.js';
 
@@ -78,14 +79,14 @@ export function routeMap(save, seed, { height = 280, onStop } = {}) {
   const tick = (t) => {
     if (!canvas.isConnected) return;
     if (playing) {
-      at = Math.min(total, at + ((t - last) / 1000) * Math.max(1.1, total / 14));
-      last = t;
+      // a frame's time can be a little before the moment play() was called
+      at = Math.min(total, at + (Math.max(0, t - last) / 1000) * Math.max(1.1, total / 14));
+      last = Math.max(last, t);
       draw();
       if (at >= total) { playing = false; onStop?.(total); draw(); } else requestAnimationFrame(tick);
     }
   };
-  const first = () => { if (!draw()) requestAnimationFrame(first); };
-  requestAnimationFrame(first);
+  redrawOnResize(canvas, draw);
   return {
     node: canvas,
     play() {

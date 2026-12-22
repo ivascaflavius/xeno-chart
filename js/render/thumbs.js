@@ -1,14 +1,14 @@
 // Still portraits for lists and the codex, rendered by the same shaders as the
 // live scene and cached as images.
-import { createRenderer } from './gl/renderer.js';
 import { planetLook, starLook } from './looks.js';
 import { drawLife } from './lifeArt.js';
 import { BINARY_COMPANION_ID } from './constants.js';
 
 const SIZE = 144;
 const cache = new Map();
-let glCanvas;
-let renderer;
+let renderer = null;
+/** The stage hands over its renderer once it can draw. */
+export const useRenderer = (r) => { renderer = r; };
 
 function flat(color) {
   const c = document.createElement('canvas');
@@ -24,18 +24,9 @@ function flat(color) {
 
 function shoot(key, color, draw) {
   if (cache.has(key)) return cache.get(key);
-  if (!glCanvas) {
-    glCanvas = document.createElement('canvas');
-    glCanvas.width = SIZE;
-    glCanvas.height = SIZE;
-    renderer = createRenderer(glCanvas, { preserve: true });
-  }
-  let url;
-  if (renderer) {
-    renderer.begin(SIZE, SIZE);
-    draw(renderer);
-    url = glCanvas.toDataURL();
-  } else url = flat(color);
+  const shot = renderer?.shoot(SIZE, draw);
+  if (!shot) return flat(color); // not kept, so the real one can replace it later
+  const url = shot.toDataURL();
   cache.set(key, url);
   return url;
 }
@@ -75,18 +66,11 @@ export function lifeThumb(life) {
 
 const BIG = 440;
 const bigCache = new Map();
-/** Renders on its own canvas and lets it go again, so browsing the codex never piles up GL contexts. */
 function portrait(key, color, draw) {
   if (bigCache.has(key)) return bigCache.get(key);
-  const c = document.createElement('canvas');
-  c.width = BIG;
-  c.height = BIG;
-  const r = createRenderer(c, { preserve: true });
-  if (!r) return flat(color);
-  r.begin(BIG, BIG);
-  draw(r);
-  const url = c.toDataURL();
-  r.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  const shot = renderer?.shoot(BIG, draw);
+  if (!shot) return flat(color);
+  const url = shot.toDataURL();
   bigCache.set(key, url);
   return url;
 }

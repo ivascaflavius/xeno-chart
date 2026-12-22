@@ -103,6 +103,14 @@ export function playScanCue() {
   playToneAt(audioCtx.currentTime, 700, 0.11, 0.22, { freqEnd: 1200 });
 }
 
+/** A soft tick while tuning, higher as the signal gets closer. */
+export function playTick(warmth = 0) {
+  if (!settings.enabled) return;
+  const audioCtx = ensureContext();
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  playToneAt(audioCtx.currentTime, 260 + warmth * 620, 0.035, 0.05 + warmth * 0.05);
+}
+
 /** Paired rising sweep ("warp-out") for a committed jump. */
 export function playJumpCue() {
   if (!settings.enabled) return;

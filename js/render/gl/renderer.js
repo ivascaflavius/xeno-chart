@@ -2,27 +2,34 @@ import {
   QUAD_VS, PLANET_FS, STAR_FS, NEBULA_FS, SKY_FS,
 } from './shaders.js';
 
-const NEBULA_DOWNSCALE = 4;
 const MASK_SIZE = 192;
 
-function compile(gl, vs, fs) {
+// Compiling is slow on Windows, where every shader is translated for Direct3D
+// first. So programs are only started here, all at once, and asked for later:
+// touching one before it is done would freeze the page until it is.
+function begin(gl, vs, fs) {
   const prog = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+  const shaders = [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].map(([type, src]) => {
     const sh = gl.createShader(type);
     gl.shaderSource(sh, src);
     gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(sh));
     gl.attachShader(prog, sh);
-  }
+    return sh;
+  });
   gl.bindAttribLocation(prog, 0, 'aPos');
   gl.linkProgram(prog);
-  const uniforms = {};
-  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) || 0;
-  for (let i = 0; i < n; i++) {
-    const { name } = gl.getActiveUniform(prog, i);
-    uniforms[name] = gl.getUniformLocation(prog, name);
+  return { prog, shaders, uniforms: null };
+}
+function finish(gl, p) {
+  if (!gl.getProgramParameter(p.prog, gl.LINK_STATUS) && !gl.isContextLost()) {
+    throw new Error(p.shaders.map((sh) => gl.getShaderInfoLog(sh)).join('\n') || gl.getProgramInfoLog(p.prog) || 'shader did not link');
   }
-  return { prog, uniforms };
+  p.uniforms = {};
+  const n = gl.getProgramParameter(p.prog, gl.ACTIVE_UNIFORMS) || 0;
+  for (let i = 0; i < n; i++) {
+    const { name } = gl.getActiveUniform(p.prog, i);
+    p.uniforms[name] = gl.getUniformLocation(p.prog, name);
+  }
 }
 
 /** One seamless tile of stars, shared by all three parallax layers. */
@@ -48,19 +55,25 @@ function starTile() {
 }
 
 /** Thin WebGL layer: draws the sky and bodies in pixel coordinates. Returns null when WebGL is unavailable. */
-export function createRenderer(canvas, { preserve = false } = {}) {
+export function createRenderer(canvas) {
   const gl = canvas.getContext('webgl', {
-    alpha: preserve, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: preserve, powerPreference: 'high-performance',
+    alpha: false, antialias: false, premultipliedAlpha: true, powerPreference: 'high-performance',
   });
   if (!gl) return null;
 
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
   let programs;
+  let ready = false;
+  let failed = false;
   let quad;
   let starTex;
   let maskTex;
   let nebTex;
   let nebFbo;
   let nebSize = [0, 0];
+  let shotTex;
+  let shotFbo;
+  let shotSize = 0;
 
   function texture(repeat) {
     const t = gl.createTexture();
@@ -74,20 +87,20 @@ export function createRenderer(canvas, { preserve = false } = {}) {
   }
 
   function init() {
+    ready = false;
     programs = {
-      planet: compile(gl, QUAD_VS, PLANET_FS),
-      star: compile(gl, QUAD_VS, STAR_FS),
+      planet: begin(gl, QUAD_VS, PLANET_FS),
+      star: begin(gl, QUAD_VS, STAR_FS),
+      nebula: begin(gl, QUAD_VS, NEBULA_FS),
+      sky: begin(gl, QUAD_VS, SKY_FS),
     };
-    if (!preserve) {
-      programs.nebula = compile(gl, QUAD_VS, NEBULA_FS);
-      programs.sky = compile(gl, QUAD_VS, SKY_FS);
-      starTex = texture(true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, starTile());
-      maskTex = texture(false);
-      nebTex = texture(false);
-      nebFbo = gl.createFramebuffer();
-      nebSize = [0, 0];
-    }
+    starTex = texture(true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, starTile());
+    maskTex = texture(false);
+    nebTex = texture(false);
+    nebFbo = gl.createFramebuffer();
+    nebSize = [0, 0];
+    shotSize = 0;
     quad = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -122,20 +135,86 @@ export function createRenderer(canvas, { preserve = false } = {}) {
   return {
     gl,
     maskSize: MASK_SIZE,
+    get failed() { return failed; },
+    /** 0..1, how many of the shaders are done. */
+    progress() {
+      if (ready) return 1;
+      const list = Object.values(programs);
+      return list.filter((p) => p.uniforms || (parallel && gl.getProgramParameter(p.prog, parallel.COMPLETION_STATUS_KHR))).length / list.length;
+    },
+    /** True once everything can be drawn. Never waits, except on browsers that cannot say how far they are. */
+    poll() {
+      if (gl.isContextLost()) return false;
+      if (ready || failed) return ready;
+      if (parallel && this.progress() < 1) return false;
+      try {
+        Object.values(programs).forEach((p) => finish(gl, p));
+        ready = !gl.isContextLost();
+      } catch (err) {
+        console.warn('Xeno-Chart: drawing without WebGL.', err);
+        failed = true;
+      }
+      return ready;
+    },
     begin(w, h) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       this.view = [w, h];
-      if (preserve) {
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
+    },
+    /**
+     * Draws something small off screen and returns it as a canvas. Thumbnails and
+     * portraits use the scene's own shaders this way, instead of compiling them
+     * again in a context of their own.
+     */
+    shoot(size, paint) {
+      if (!ready || gl.isContextLost()) return null;
+      if (shotSize !== size) {
+        if (!shotSize) { shotTex = texture(false); shotFbo = gl.createFramebuffer(); }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, shotTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        shotSize = size;
       }
+      const view = this.view;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shotFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shotTex, 0);
+      gl.viewport(0, 0, size, size);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.view = [size, size];
+      const px = new Uint8Array(size * size * 4);
+      try {
+        paint(this);
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      } finally {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        this.view = view;
+      }
+      // Rows come out bottom first, with colour already multiplied by alpha.
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const g = c.getContext('2d');
+      const img = g.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const from = ((size - 1 - y) * size + x) * 4;
+          const to = (y * size + x) * 4;
+          const a = px[from + 3];
+          if (!a) continue;
+          for (let k = 0; k < 3; k++) img.data[to + k] = Math.min(255, (px[from + k] * 255) / a);
+          img.data[to + 3] = a;
+        }
+      }
+      g.putImageData(img, 0, 0);
+      return c;
     },
     sky({
-      cam, half, pan, time, seed, mask, tint, focus, dim = 1, home = 0,
+      cam, half, pan, time, seed, mask, tint, focus, dim = 1, home = 0, coarse = 4,
     }) {
       const [w, h] = this.view;
-      const nw = Math.max(2, Math.round(w / NEBULA_DOWNSCALE));
-      const nh = Math.max(2, Math.round(h / NEBULA_DOWNSCALE));
+      const nw = Math.max(2, Math.round(w / coarse));
+      const nh = Math.max(2, Math.round(h / coarse));
       if (nebSize[0] !== nw || nebSize[1] !== nh) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, nebTex);

@@ -69,29 +69,46 @@ function entryOf(gs, track, item) {
   };
 }
 
+// Wide enough to read an entry beside the grid instead of over it.
+const roomy = () => window.matchMedia('(min-width: 1200px) and (min-height: 600px)').matches;
+
 function openEntry(gs, track, item, found) {
+  const pane = document.querySelector('.codex-pane');
+  if (pane && pane.offsetParent) {
+    pane.replaceChildren(...entryNodes(gs, track, item, found, null));
+    pane.scrollTop = 0;
+    document.querySelectorAll('.codex-entry.on').forEach((n) => n.classList.remove('on'));
+    document.querySelector(`.codex-entry[data-entry="${CSS.escape(`${track}/${item.key}`)}"]`)?.classList.add('on');
+    return;
+  }
+  dialog((close) => entryNodes(gs, track, item, found, close), { className: 'entry-dialog' });
+}
+
+/** One codex entry. Without `close` it sits in the side pane and has no button to shut it. */
+function entryNodes(gs, track, item, found, close) {
   const e = entryOf(gs, track, item);
   const row = (k, v) => el('div', { className: 'fact' }, [el('dt', { text: k }), el('dd', {}, [v])]);
-  dialog((close) => (found ? [
+  const shut = close ? el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]) : null;
+  return (found ? [
     e.life ? liveCanvas('entry-art', (g, w, h, t) => drawLife(g, w / 2, h / 2, Math.min(w, h) * 0.42, e.life, t)) : el('div', { className: 'entry-art' }, [el('img', { src: e.portrait(), alt: '' })]),
     el('h2', { text: e.title }),
     para(e.text),
     el('dl', { className: 'facts' }, [row('How common', e.rarity), row(track === 'biological' ? 'Sampled this run' : 'Scanned this run', String(e.n)), e.extra ? row(...e.extra) : null].filter(Boolean)),
     // a finished run can be read, not flown
     e.where.length && gs.save.gameOver ? para(`Found at ${e.where.slice(0, 6).map((w) => w.name).join(', ')}.`, 'dim') : null,
-    e.where.length && !gs.save.gameOver ? el('div', { className: 'filters' }, e.where.slice(0, 6).map((w) => el('button', { type: 'button', className: 'filter', text: w.name, title: 'Fly there', onClick: () => { close(); gs.flyTo(w.systemId, w.planetId); } }))) : null,
-    el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]),
+    e.where.length && !gs.save.gameOver ? el('div', { className: 'filters' }, e.where.slice(0, 6).map((w) => el('button', { type: 'button', className: 'filter', text: w.name, title: 'Fly there', onClick: () => { close?.(); gs.flyTo(w.systemId, w.planetId); } }))) : null,
+    shut,
   ] : [
     el('div', { className: 'entry-art' }, [el('span', { className: 'unknown big' })]),
     el('h2', { text: 'Not yet found' }),
     para(e.hint),
     el('dl', { className: 'facts' }, [row('How common', e.rarity)]),
-    el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]),
-  ]), { className: 'entry-dialog' });
+    shut,
+  ]).filter(Boolean);
 }
 
 const figure = (gs, track, found, item) => el('button', {
-  type: 'button', className: `codex-entry${found ? '' : ' missing'}`, 'aria-label': found ? item.name : 'Not yet found: see a hint', onClick: () => openEntry(gs, track, item, found),
+  type: 'button', 'data-entry': `${track}/${item.key}`, className: `codex-entry${found ? '' : ' missing'}`, 'aria-label': found ? item.name : 'Not yet found: see a hint', onClick: () => openEntry(gs, track, item, found),
 }, [el('figure', {}, [found ? el('img', { src: item.image(), alt: '' }) : el('span', { className: 'unknown' }), el('figcaption', { text: found ? item.name : '?' })])]);
 
 function catalogueTab(gs) {
@@ -105,15 +122,28 @@ function catalogueTab(gs) {
     ]);
   };
   const grid = (track) => (items) => el('div', { className: 'codex-grid' }, items.map((i) => figure(gs, track, save.codex[track][i.key], i)));
-  return [
-    para('Tap anything to read about it. Tap a gap for a hint.', 'dim'),
-    section('Stars', 'stellar', grid('stellar')),
-    section('Planets', 'planetary', grid('planetary')),
-    section('Life', 'biological', (items) => el('div', { className: 'life-rows' }, BIOCHEMISTRY_TYPES.map((b) => el('div', { className: 'life-row-cat' }, [
-      el('h3', { text: b.label }),
-      el('div', { className: 'codex-grid' }, items.filter((i) => i.key.startsWith(`${b.key}:`)).map((i) => figure(gs, 'biological', save.codex.biological[i.key], { ...i, name: i.name.split(', ')[1] }))),
-    ])))),
-  ];
+  const pane = el('aside', { className: 'codex-pane', 'aria-live': 'polite' });
+  // Start on something found, so the pane is never an empty box.
+  requestAnimationFrame(() => {
+    if (!pane.offsetParent) return;
+    for (const track of ['biological', 'planetary', 'stellar']) {
+      const item = codexItems(track).find((i) => save.codex[track][i.key]);
+      if (item) { openEntry(gs, track, item, true); return; }
+    }
+    pane.append(para('Choose anything to read about it, or a gap for a hint.', 'dim'));
+  });
+  return el('div', { className: 'codex-split' }, [
+    el('div', { className: 'cats' }, [
+      para('Tap anything to read about it. Tap a gap for a hint.', 'dim'),
+      section('Stars', 'stellar', grid('stellar')),
+      section('Planets', 'planetary', grid('planetary')),
+      section('Life', 'biological', (items) => el('div', { className: 'life-rows' }, BIOCHEMISTRY_TYPES.map((b) => el('div', { className: 'life-row-cat' }, [
+        el('h3', { text: b.label }),
+        el('div', { className: 'codex-grid' }, items.filter((i) => i.key.startsWith(`${b.key}:`)).map((i) => figure(gs, 'biological', save.codex.biological[i.key], { ...i, name: i.name.split(', ')[1] }))),
+      ])))),
+    ]),
+    pane,
+  ]);
 }
 
 // --- Lineage: a family tree per kind of life, filling in as you sample ---
@@ -177,7 +207,7 @@ function familyTree(gs, family, sampled, detected) {
   parts.push(`<circle cx="${rootX}" cy="${rootY}" r="15" fill="${found ? col : 'none'}" stroke="${col}" stroke-width="2"${found ? '' : ' stroke-dasharray="4 4"'}/>`);
   if (!found) parts.push(`<text x="${rootX}" y="${rootY + 5}" class="t-q" fill="${col}" style="font-size:16px">?</text>`);
   parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : marked ? `${family.label}: origin on your chart` : `${family.label}: origin unknown`)}</text>`);
-  const svg = `<svg viewBox="0 0 ${W} ${leafY + 104}" width="${W}" height="${leafY + 104}" role="img" aria-label="${esc(family.label)} family tree">${parts.join('')}</svg>`;
+  const svg = `<svg viewBox="0 0 ${W} ${leafY + 104}" style="width:100%;max-width:${W}px;min-width:${Math.round(W * 0.8)}px" role="img" aria-label="${esc(family.label)} family tree">${parts.join('')}</svg>`;
   const q = originProgress(save, seed, family.key);
   return el('section', { className: 'tree' }, [
     el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : q.deduce ? (q.pinpointed ? 'Origin on your chart' : `${q.bearings} bearing${q.bearings === 1 ? '' : 's'}, ${q.left} star${q.left === 1 ? '' : 's'} left`) : q.pinpointed ? 'Origin on your chart' : `${q.count} of ${q.needed} bearings` })]),
@@ -250,6 +280,9 @@ function records(gs) {
 
 const stat = (value, label, note) => el('div', { className: 'stat' }, [el('b', { text: value }), el('span', { text: label }), note ? el('span', { className: 'dim', text: note }) : null]);
 
+const card = (order, node) => { node.style.order = order; return node; };
+const col = (cards, name = '') => { const list = cards.filter(Boolean); return list.length ? el('div', { className: `stat-col ${name}` }, list) : null; };
+
 function statistics(gs) {
   const { save, baseSeedInt: seed } = gs;
   const { stars, planets } = catalogue(save, seed);
@@ -264,7 +297,8 @@ function statistics(gs) {
   const zones = { inner: 'Close in', habitable: 'Temperate zone', outer: 'Far out' };
   const live = alive.flatMap(({ sys }) => sys.planets.filter((p) => p.life).map((p) => zoneForIndex(p.index, sys.planets.length, sys.star.class)));
   const byZone = Object.entries(zones).map(([k, label]) => ({ label, n: live.filter((z) => z === k).length }));
-  const map = routeMap(save, seed);
+  const big = window.matchMedia('(min-width: 1800px) and (min-height: 700px)').matches;
+  const map = routeMap(save, seed, { height: big ? (gs.global.runs.length ? 480 : 620) : 280 });
   return [
     el('div', { className: 'stats' }, [
       stat(`${share}%`, 'of scanned systems had life', 'The galaxy averages about 19%'),
@@ -274,16 +308,26 @@ function statistics(gs) {
       stat(String(planets.length), 'worlds scanned', `${(planets.length / stars.length).toFixed(1)} per system`),
       stat(score(save).toLocaleString('en'), 'points so far', null),
     ].filter(Boolean)),
-    st.jumpsMade ? el('figure', { className: 'chart-figure' }, [
-      el('figcaption', { className: 'split' }, [el('span', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings: life sampled. Violet dashes: wormholes.' })]), button('Replay', () => map.play(), { iconName: 'resume' })]), map.node,
-    ]) : null,
-    planets.length > 1 ? planetScatter(planets) : null,
-    stars.length > 1 ? starBars(stars) : null,
-    byStar.length ? bars('Where life turned up, by star', 'Systems with life, among those you scanned well.', byStar, 'systems') : null,
-    live.length ? bars('Where life turned up, by distance from its star', 'Worlds with life.', byZone, 'worlds') : null,
-    save.track.length > 2 ? resourceLines(save.track) : null,
-    gs.global.runs.length ? pastRuns(gs.global.runs, save.gameOver ? null : score(save)) : null,
-  ].filter(Boolean);
+    // Three columns when there is room: the voyage, the worlds, the counts.
+    // On a phone the wrappers dissolve and each card keeps its own place in line.
+    el('div', { className: 'stat-cols' }, [
+      col([
+        st.jumpsMade ? card(0, el('figure', { className: 'chart-figure' }, [
+          el('figcaption', { className: 'split' }, [el('span', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings: life sampled. Violet dashes: wormholes.' })]), button('Replay', () => map.play(), { iconName: 'resume' })]), map.node,
+        ])) : null,
+        gs.global.runs.length ? card(6, pastRuns(gs.global.runs, save.gameOver ? null : score(save))) : null,
+      ]),
+      col([
+        planets.length > 1 ? card(1, planetScatter(planets)) : null,
+        save.track.length > 2 ? card(5, resourceLines(save.track)) : null,
+      ]),
+      col([
+        stars.length > 1 ? card(2, starBars(stars)) : null,
+        byStar.length ? card(3, bars('Where life turned up, by star', 'Systems with life, among those you scanned well.', byStar, 'systems')) : null,
+        live.length ? card(4, bars('Where life turned up, by distance from its star', 'Worlds with life.', byZone, 'worlds')) : null,
+      ], 'counts'),
+    ].filter(Boolean)),
+  ];
 }
 
 export function codex(gs, stage, root) {
@@ -292,7 +336,7 @@ export function codex(gs, stage, root) {
     if (k === 'records') return records(gs);
     if (k === 'statistics') return statistics(gs);
     return catalogueTab(gs);
-  }), { wide: true }));
+  }), { wide: true, className: 'broad codex-page' }));
 }
 
 // --- Journal: the voyage, one stop at a time ---
@@ -327,7 +371,7 @@ function chapterTitle(entries, sys, first) {
 }
 
 /** The journal, grouped by stop: each jump opens a new chapter headed by its star. */
-export function journalList(save, seed) {
+export function journalList(save, seed, { map = false } = {}) {
   if (!save.journal.length) return para('Nothing yet. Scan, jump and drill, and it all ends up here.', 'dim');
   const stops = [];
   let stop = { systemId: save.stats.systemsVisited[0], cycle: 0, how: 'Set out from here', entries: [] };
@@ -384,11 +428,14 @@ export function journalList(save, seed) {
     dialog((close) => [el('h2', { text: 'The voyage so far' }), map.node, caption, el('div', { className: 'actions' }, [button('Again', () => map.play()), button('Close', close, { kind: 'primary' })])], { className: 'replay' });
     setTimeout(() => map.play(), 500);
   }, { iconName: 'resume' }) : null;
-  return el('div', { className: 'voyage-wrap' }, [el('div', { className: 'voyage-top' }, [summary, replay]), strip, body]);
+  // With room beside the list, the route stays in view while you read.
+  const beside = map && roomy() && routeOf(save).length > 1 && seed !== undefined
+    ? el('figure', { className: 'chart-figure' }, [el('figcaption', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings: life sampled. Violet dashes: wormholes.' })]), routeMap(save, seed, { height: Math.round(Math.min(560, window.innerHeight * 0.5)) }).node]) : null;
+  return el('div', { className: 'voyage-wrap' }, [el('div', { className: 'voyage-top' }, [summary, replay, beside]), el('div', { className: 'voyage-list' }, [strip, body])]);
 }
 
 export function journal(gs, stage, root) {
-  root.replaceChildren(page('Journal', () => gs.back(), [journalList(gs.save, gs.baseSeedInt)], { wide: true }));
+  root.replaceChildren(page('Journal', () => gs.back(), [journalList(gs.save, gs.baseSeedInt, { map: true })], { wide: true, className: 'broad journal-page' }));
 }
 
 export function achievements(gs, stage, root) {
@@ -399,7 +446,7 @@ export function achievements(gs, stage, root) {
       const on = gs.global.achievements[a.key];
       return el('li', { className: on ? 'on' : '' }, [el('span', { className: 'medal', html: icon(a.iconName, 20) }), el('div', {}, [el('b', { text: a.label }), el('span', { className: 'dim', text: a.description })])]);
     })),
-  ], { wide: true }));
+  ], { wide: true, className: 'broad' }));
 }
 
 export function credits(gs, stage, root) {

@@ -6,20 +6,46 @@ import {
 } from '../data/constants.js';
 import { hasUpgrade } from '../systems/upgrades.js';
 import { getAmount } from '../systems/resources.js';
+import { playTick } from '../audio/audioManager.js';
+import { vibrateTick, vibrateLock } from '../audio/hapticsManager.js';
+import { matchOf, warmthOf, bandOf } from '../systems/tuning.js';
 import { helpButton } from './help.js';
 
-/** 0..1 for a point on the pad. Pitch (x) matters a little more than phase (y). */
-export const matchOf = (a, b) => Math.max(0, 1 - Math.hypot((a.x - b.x) * 2.3, (a.y - b.y) * 1.9));
+const FINE_ZOOM = 3; // how far the pad closes in once the signal is good
+const FINE_LEAVE = 0.55; // and the match below which it opens up again
+const TREND = 0.012; // how much warmer or colder counts as a direction
+
+const HEAT = [[0, [96, 140, 255]], [0.45, [120, 190, 255]], [0.7, [240, 214, 150]], [0.9, [255, 150, 70]], [1, [255, 110, 60]]];
+function heat(w) {
+  const i = Math.max(1, HEAT.findIndex(([at]) => at >= w));
+  const [a, from] = HEAT[i - 1];
+  const [b, to] = HEAT[i];
+  const f = Math.min(1, Math.max(0, (w - a) / (b - a)));
+  return from.map((v, k) => Math.round(v + (to[k] - v) * f)).join(',');
+}
+const MINT = '111,240,192';
+const PLACE = [[0.35, 'Freezing'], [0.55, 'Cold'], [0.7, 'Cool'], [0.8, 'Warm'], [0.9, 'Hot'], [2, 'Very hot']];
+const placeOf = (w) => PLACE.find(([below]) => w < below)[1];
 
 const wave = (s, u) => {
   const x = u * (2.4 + s.x * 6) * 6.283 + s.y * 6.283;
   return Math.sin(x) * 0.8 + Math.sin(x * 2 + 0.6) * 0.3;
 };
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+
+const BANDS = [
+  { key: 'rough', word: 'Static', text: 'Drag the point and follow the heat. The static clears as you close in.' },
+  { key: 'rough', word: 'Rough', text: 'Only planets and deposits. Life stays hidden.' },
+  { key: 'good', word: 'Good', text: 'Shows life and wormholes. The pad has closed in: keep going for Clean.' },
+  { key: 'clean', word: 'Clean', text: `Life, richer deposits, sharper bearings, ${CLEAN_SCAN_HYDROGEN} hydrogen. Lift to lock.` },
+];
 
 /**
  * The close scan. Drag one point around a pad: left and right is pitch, up
- * and down is phase. The static clears and the pad glows as you close in.
- * Lift your finger on a clean lock and it locks by itself.
+ * and down is phase. Colour, sound and touch say warmer or colder all the way
+ * across. On a good signal the pad closes in and the point moves more slowly,
+ * so a fingertip can land on something smaller than itself. Lift on a clean
+ * signal and it locks by itself.
  */
 export function openTuner(gs, onScan) {
   const { save } = gs;
@@ -34,19 +60,54 @@ export function openTuner(gs, onScan) {
   dialog((close) => {
     let done = false;
     const finish = (opts) => { if (done) return; done = true; close(); onScan(opts); };
-    const word = el('strong', { text: 'Static' });
-    const meaning = el('span', {});
-    const status = el('p', { className: 'lock', 'aria-live': 'polite' }, [word, meaning]);
-    let lastBand = 0;
+    let band = 0;
+    let fine = false;
+    let zoom = 1; // eases toward 1 or FINE_ZOOM
+    const spot = { ...mine }; // where the point sits on the pad, 0..1. Zoomed in, that is not where it is in the signal
+    let dragging = false;
+    let moved = false;
+    let mark = warmthOf(mine, target); // warmth when the trend last changed
+    let nextTick = 0;
+
+    const gauge = el('i');
+    const place = el('b', { text: placeOf(mark) });
+    const trend = el('span', { className: 'trend' });
+    const heatRow = el('div', { className: 'heat' }, [place, el('span', { className: 'heat-bar' }, [gauge]), trend]);
+    // All four answers take up the same space, one on top of the other. The
+    // panel must never change height mid-drag: that would move the pad away
+    // from under the finger, and the signal with it.
+    const answers = BANDS.map((b) => el('p', { className: `lock ${b.key}` }, [el('strong', { text: b.word }), el('span', { text: b.text })]));
+    const said = el('p', { className: 'sr', 'aria-live': 'polite' });
+    const status = el('div', { className: 'locks' }, answers);
+    const showBand = () => {
+      answers.forEach((a, i) => { a.classList.toggle('on', i === band); a.setAttribute('aria-hidden', String(i !== band)); });
+      said.textContent = `${BANDS[band].word}. ${BANDS[band].text}`;
+    };
+    // What the band says is what you get, slack included.
+    const result = () => {
+      const m = matchOf(mine, target);
+      return Math.max(m, [0, 0, SCAN_GOOD_MATCH, SCAN_CLEAN_MATCH][band]);
+    };
+
     const refresh = () => {
       const m = matchOf(mine, target);
-      let band = 0;
-      let text = ['Static', 'Drag the point. The closer you get, the more the static clears.', 'rough'];
-      if (m >= SCAN_CLEAN_MATCH) { band = 3; text = ['Clean', `Life, wormholes, richer deposits, sharper bearings, and ${CLEAN_SCAN_HYDROGEN} hydrogen. Lift to lock.`, 'clean']; } else if (m >= SCAN_GOOD_MATCH) { band = 2; text = ['Good', 'Shows life and wormholes, and sharpens bearings a little.', 'good']; } else if (m > 0.4) { band = 1; text = ['Rough', 'Only planets and deposits. Life stays hidden.', 'rough']; }
-      [word.textContent, meaning.textContent] = text;
-      status.className = `lock ${text[2]}`;
-      if (band > lastBand && navigator.vibrate && gs.global.haptics?.enabled) navigator.vibrate(band === 3 ? [12, 40, 12] : 8);
-      lastBand = band;
+      const w = warmthOf(mine, target);
+      const next = bandOf(m, band);
+      if (next !== band) {
+        if (next === 3) vibrateLock(); else if (next > band) vibrateTick(1);
+        band = next;
+        showBand();
+      }
+      fine = fine ? m > FINE_LEAVE : m >= SCAN_GOOD_MATCH;
+      if (Math.abs(w - mark) > (fine ? TREND / 2 : TREND)) {
+        trend.textContent = w > mark ? 'Warmer' : 'Colder';
+        trend.className = `trend ${w > mark ? 'up' : 'down'}`;
+        mark = w;
+      }
+      const color = band === 3 ? MINT : heat(w);
+      heatRow.style.setProperty('--heat', `rgb(${color})`);
+      gauge.style.transform = `scaleX(${Math.max(0.03, w)})`;
+      place.textContent = band === 3 ? 'Locked on' : placeOf(w);
     };
 
     const scope = liveCanvas('scope', (g, w, h, t) => {
@@ -67,58 +128,120 @@ export function openTuner(gs, onScan) {
         g.stroke();
       };
       line(target, 'rgba(240,233,214,.7)', 1.5, (1 - m) * 0.45);
-      const clean = m >= SCAN_CLEAN_MATCH;
-      g.shadowBlur = 8 + m * 14;
-      g.shadowColor = clean ? '#6ff0c0' : '#e3b35b';
-      line(mine, clean ? '#6ff0c0' : '#e3b35b', 2.4, 0);
-      g.shadowBlur = 0;
+      const color = band === 3 ? '#6ff0c0' : '#e3b35b';
+      line(mine, color.replace('#6ff0c0', 'rgba(111,240,192,.22)').replace('#e3b35b', 'rgba(227,179,91,.2)'), 7 + m * 3, 0);
+      line(mine, color, 2.4, 0);
     });
 
-    // The pad. Only the glow under your finger hints where the signal is.
+    // The pad. Nothing on it shows where the signal is, only how warm you are.
     const pad = liveCanvas('pad', (g, w, h, t) => {
-      const m = matchOf(mine, target);
-      g.strokeStyle = 'rgba(227,179,91,.18)';
-      g.lineWidth = 1;
-      for (let i = 1; i < 6; i++) {
-        g.beginPath(); g.moveTo((i / 6) * w, 0); g.lineTo((i / 6) * w, h); g.stroke();
-        g.beginPath(); g.moveTo(0, (i / 6) * h); g.lineTo(w, (i / 6) * h); g.stroke();
+      const still = zoom === (fine ? FINE_ZOOM : 1);
+      if (!still) {
+        const to = fine ? FINE_ZOOM : 1;
+        zoom += (to - zoom) * 0.14;
+        if (Math.abs(to - zoom) < 0.01) zoom = to;
       }
-      const x = mine.x * w;
-      const y = mine.y * h;
-      const clean = m >= SCAN_CLEAN_MATCH;
-      const color = clean ? '111,240,192' : m >= SCAN_GOOD_MATCH ? '227,179,91' : '143,152,189';
-      const R = 18 + m * 70;
+      if (!fine) {
+        // opening up again: the point slides back to its true place
+        const f = zoom === 1 ? 1 : 0.2;
+        spot.x += (mine.x - spot.x) * f;
+        spot.y += (mine.y - spot.y) * f;
+      }
+      const warm = warmthOf(mine, target);
+      const color = band === 3 ? MINT : heat(warm);
+      g.fillStyle = `rgba(${color},${0.05 + warm * 0.13})`;
+      g.fillRect(0, 0, w, h);
+      const left = mine.x - spot.x / zoom;
+      const top = mine.y - spot.y / zoom;
+      const X = (u) => (u - left) * zoom * w;
+      const Y = (v) => (v - top) * zoom * h;
+      const rule = (n, al) => {
+        g.strokeStyle = `rgba(${color},${al})`;
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let i = 0; i <= n; i++) {
+          g.moveTo(X(i / n), Y(0)); g.lineTo(X(i / n), Y(1));
+          g.moveTo(X(0), Y(i / n)); g.lineTo(X(1), Y(i / n));
+        }
+        g.stroke();
+      };
+      rule(6, 0.22);
+      if (zoom > 1.05) rule(24, 0.1 * (zoom - 1));
+      const x = spot.x * w;
+      const y = spot.y * h;
+      const R = 22 + warm * 80;
       const gr = g.createRadialGradient(x, y, 0, x, y, R);
-      gr.addColorStop(0, `rgba(${color},${0.15 + m * 0.5})`);
+      gr.addColorStop(0, `rgba(${color},${0.2 + warm * 0.4})`);
       gr.addColorStop(1, `rgba(${color},0)`);
       g.fillStyle = gr;
       g.fillRect(x - R, y - R, R * 2, R * 2);
       for (let i = 0; i < 2; i++) {
-        const f = (t * (0.6 + m) + i / 2) % 1;
-        g.strokeStyle = `rgba(${color},${(1 - f) * (0.25 + m * 0.6)})`;
-        g.beginPath(); g.arc(x, y, 10 + f * 30, 0, 7); g.stroke();
+        const f = (t * (0.4 + warm * 1.3) + i / 2) % 1;
+        g.strokeStyle = `rgba(${color},${(1 - f) * (0.2 + warm * 0.65)})`;
+        g.beginPath(); g.arc(x, y, 10 + f * 34, 0, 7); g.stroke();
       }
-      g.fillStyle = clean ? '#6ff0c0' : '#f0e9d6';
+      g.fillStyle = band === 3 ? '#6ff0c0' : '#f0e9d6';
       g.beginPath(); g.arc(x, y, 9, 0, 7); g.fill();
       g.strokeStyle = '#060a1a';
       g.lineWidth = 2;
       g.stroke();
+      if (zoom > 1.5) {
+        g.font = '600 12px "Albert Sans", system-ui, sans-serif';
+        g.textAlign = 'right';
+        g.fillStyle = `rgba(${color},.9)`;
+        g.fillText('Fine tuning', w - 8, 17);
+      }
+      // Ticks come faster the warmer it gets, and stop once it is clean.
+      if (dragging && band < 3 && t >= nextTick) {
+        nextTick = t + 0.62 - 0.52 * warm ** 1.5;
+        vibrateTick(warm * 0.6);
+        playTick(warm);
+      }
     });
     pad.setAttribute('role', 'slider');
     pad.setAttribute('aria-label', 'Signal tuning pad. Arrow keys move the point.');
+    pad.setAttribute('aria-valuemin', '0');
+    pad.setAttribute('aria-valuemax', '100');
     pad.tabIndex = 0;
-    const moveTo = (e) => {
-      const r = pad.getBoundingClientRect();
-      mine.x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-      mine.y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+
+    /** Moves by a share of the pad. Zoomed in, the same drag covers less of the signal. */
+    const nudge = (dx, dy) => {
+      const gain = fine ? FINE_ZOOM : 1;
+      const from = { ...mine };
+      mine.x = clamp(mine.x + dx / gain);
+      mine.y = clamp(mine.y + dy / gain);
+      // the point stops short of the edge, and the pad slides under it instead
+      spot.x = clamp(spot.x + (mine.x - from.x) * gain, 0.08, 0.92);
+      spot.y = clamp(spot.y + (mine.y - from.y) * gain, 0.08, 0.92);
+      if (!fine && zoom === 1) { spot.x = mine.x; spot.y = mine.y; }
       refresh();
+      pad.setAttribute('aria-valuenow', String(Math.round(matchOf(mine, target) * 100)));
+      pad.setAttribute('aria-valuetext', `${place.textContent}, ${BANDS[band].word}`);
     };
-    let dragging = false;
-    pad.addEventListener('pointerdown', (e) => { dragging = true; try { pad.setPointerCapture(e.pointerId); } catch { /* fine */ } moveTo(e); });
-    pad.addEventListener('pointermove', (e) => { if (dragging) moveTo(e); });
+    let last = null;
+    pad.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      moved = false;
+      try { pad.setPointerCapture(e.pointerId); } catch { /* fine */ }
+      last = { x: e.clientX, y: e.clientY };
+      if (fine) return; // the point stays put, so it is not hidden under the finger
+      const r = pad.getBoundingClientRect();
+      nudge((e.clientX - r.left) / r.width - mine.x, (e.clientY - r.top) / r.height - mine.y);
+      moved = true;
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const r = pad.getBoundingClientRect();
+      const dx = e.clientX - last.x;
+      const dy = e.clientY - last.y;
+      if (!dx && !dy) return;
+      last = { x: e.clientX, y: e.clientY };
+      moved = true;
+      nudge(dx / r.width, dy / r.height);
+    });
     pad.addEventListener('pointerup', () => {
       dragging = false;
-      if (matchOf(mine, target) >= SCAN_CLEAN_MATCH) setTimeout(() => finish({ match: matchOf(mine, target) }), 260);
+      if (moved && band === 3) { const match = result(); setTimeout(() => finish({ match }), 260); }
     });
     pad.addEventListener('pointercancel', () => { dragging = false; });
     pad.addEventListener('keydown', (e) => {
@@ -126,21 +249,22 @@ export function openTuner(gs, onScan) {
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (!d) return;
       e.preventDefault();
-      mine.x = Math.max(0, Math.min(1, mine.x + d[0]));
-      mine.y = Math.max(0, Math.min(1, mine.y + d[1]));
-      refresh();
+      nudge(...d);
+      if (band < 3) playTick(warmthOf(mine, target));
     });
+    showBand();
     refresh();
     return [
       el('div', { className: 'title-row' }, [el('h2', { text: `Tune to ${sys.name}` }), helpButton('scan')]),
       scope,
+      heatRow,
       el('div', { className: 'pad-wrap' }, [el('span', { className: 'axis y', text: 'Phase' }), pad, el('span', { className: 'axis x', text: 'Pitch' })]),
-      status,
+      status, said,
       el('div', { className: 'actions' }, [
         button('Auto-tune', () => finish({ auto: true }), {
           disabled: !canAuto, title: sure ? 'Lands a clean signal' : 'Always lands a good signal, never clean, and bearings stay wide', note: [amounts({ charge: -autoCost }), ` ${sure ? 'clean' : 'good'}`],
         }),
-        button('Lock signal', () => finish({ match: matchOf(mine, target) }), { kind: 'primary' }),
+        button('Lock signal', () => finish({ match: result() }), { kind: 'primary' }),
       ]),
       para(`Auto-tune costs ${AUTO_TUNE_EXTRA_CHARGE} extra charge and never sharpens bearings.`, 'fine'),
     ];

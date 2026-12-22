@@ -16,6 +16,9 @@ import { ORIGIN_MAX_FROM_START_LY, STAR_CLASSES, PLANET_CLASSES, ACHIEVEMENTS } 
 import { EVENTS, FOLLOW_UPS, APPROACH } from '../js/data/events.js';
 import { COMMISSIONS } from '../js/data/commissions.js';
 import { normalizeSave, validateSave } from '../js/data/schema.js';
+import { SCAN_CLEAN_MATCH } from '../js/data/constants.js';
+import { bandOf } from '../js/systems/tuning.js';
+import { createQuality, ratios } from '../js/render/quality.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let failed = 0;
@@ -195,6 +198,35 @@ test('the offline list matches the files on disk', () => {
   const onDisk = [...walk('js'), ...walk('css'), ...walk('assets')].filter((f) => /\.(js|css|woff2|svg|png)$/.test(f) && !f.includes('/share') && !f.includes('/shots/'));
   for (const f of onDisk) assert.ok(listed.has(f), `add ${f} to sw.js`);
   for (const f of listed) assert.ok(f === './' || fs.existsSync(path.join(root, f)), `${f} is listed but missing`);
+});
+test('the page preloads every script the game imports, and nothing else', () => {
+  const seen = new Set(['js/main.js']);
+  for (const f of seen) {
+    for (const [, target] of fs.readFileSync(path.join(root, f), 'utf8').matchAll(/from\s+'(\.[^']+)'/g)) seen.add(path.posix.join(path.posix.dirname(f), target));
+  }
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const listed = [...html.matchAll(/rel="modulepreload" href="\.\/([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(listed.sort(), [...seen].sort());
+});
+test('a tuning band is lost a little below where it was won', () => {
+  assert.equal(bandOf(SCAN_CLEAN_MATCH), 3);
+  assert.equal(bandOf(SCAN_CLEAN_MATCH - 0.01), 2);
+  assert.equal(bandOf(SCAN_CLEAN_MATCH - 0.01, 3), 3);
+  assert.equal(bandOf(SCAN_CLEAN_MATCH - 0.05, 3), 2);
+  assert.equal(bandOf(0), 0);
+});
+test('graphics settle on a level that keeps up, and remember it', () => {
+  const run = (g, seconds, area) => { const q = createQuality(() => g, () => {}); for (let i = 0; i < 1200; i++) q.frame(seconds, area); return q; };
+  const g = { mode: 'auto', level: null, area: 0, at: 0 };
+  assert.equal(run(g, 1 / 60, 5e6).level, 'high');
+  assert.equal(run(g, 1 / 25, 5e6).level, 'low');
+  assert.equal(createQuality(() => g, () => {}).level, 'high'); // until it has seen the window
+  assert.equal(run(g, 1 / 60, 5e6).level, 'low');
+  assert.equal(run(g, 1 / 60, 1e6).level, 'high'); // another screen starts afresh
+  assert.equal(run({ ...g, mode: 'medium' }, 1 / 25, 5e6).level, 'medium');
+  const { gl, chart } = ratios({ gl: 2.4e6, glDpr: 1.25, dpr: 1.5 }, 3440, 1300, 1);
+  assert.ok(gl < 1 && gl * gl * 3440 * 1300 < 2.41e6);
+  assert.equal(chart, 1);
 });
 test('every import points at a real file', () => {
   const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));

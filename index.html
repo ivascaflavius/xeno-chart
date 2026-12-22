@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <!-- The game is dark already. Without this, Dark Reader repaints it: brown for gold, and pale blobs behind labels. -->
+  <meta name="darkreader-lock">
+  <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#060a1a">
   <meta name="description" content="Chart a living galaxy, follow its genes, and find the world where it all began.">
@@ -23,12 +26,117 @@
   <link rel="apple-touch-icon" href="./assets/icons/icon-180.png">
   <link rel="preload" href="./assets/fonts/forum-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./css/styles.css">
+  <!-- Every script at once, instead of each import waiting for the last. `npm test` checks this list. -->
+  <link rel="modulepreload" href="./js/audio/audioManager.js">
+  <link rel="modulepreload" href="./js/audio/hapticsManager.js">
+  <link rel="modulepreload" href="./js/audio/music.js">
+  <link rel="modulepreload" href="./js/data/commissions.js">
+  <link rel="modulepreload" href="./js/data/constants.js">
+  <link rel="modulepreload" href="./js/data/events.js">
+  <link rel="modulepreload" href="./js/data/lore.js">
+  <link rel="modulepreload" href="./js/data/question.js">
+  <link rel="modulepreload" href="./js/data/schema.js">
+  <link rel="modulepreload" href="./js/data/starActions.js">
+  <link rel="modulepreload" href="./js/data/upgrades.js">
+  <link rel="modulepreload" href="./js/data/wordBanks.js">
+  <link rel="modulepreload" href="./js/main.js">
+  <link rel="modulepreload" href="./js/procgen/galaxy.js">
+  <link rel="modulepreload" href="./js/procgen/habitability.js">
+  <link rel="modulepreload" href="./js/procgen/life.js">
+  <link rel="modulepreload" href="./js/procgen/names.js">
+  <link rel="modulepreload" href="./js/procgen/origins.js">
+  <link rel="modulepreload" href="./js/procgen/planets.js">
+  <link rel="modulepreload" href="./js/procgen/prng.js">
+  <link rel="modulepreload" href="./js/procgen/shape.js">
+  <link rel="modulepreload" href="./js/procgen/stars.js">
+  <link rel="modulepreload" href="./js/procgen/stats.js">
+  <link rel="modulepreload" href="./js/pwa.js">
+  <link rel="modulepreload" href="./js/render/constants.js">
+  <link rel="modulepreload" href="./js/render/finaleArt.js">
+  <link rel="modulepreload" href="./js/render/gl/renderer.js">
+  <link rel="modulepreload" href="./js/render/gl/shaders.js">
+  <link rel="modulepreload" href="./js/render/lifeArt.js">
+  <link rel="modulepreload" href="./js/render/looks.js">
+  <link rel="modulepreload" href="./js/render/quality.js">
+  <link rel="modulepreload" href="./js/render/shipArt.js">
+  <link rel="modulepreload" href="./js/render/stage.js">
+  <link rel="modulepreload" href="./js/render/thumbs.js">
+  <link rel="modulepreload" href="./js/save/saveManager.js">
+  <link rel="modulepreload" href="./js/state/gameState.js">
+  <link rel="modulepreload" href="./js/systems/clues.js">
+  <link rel="modulepreload" href="./js/systems/commissions.js">
+  <link rel="modulepreload" href="./js/systems/drill.js">
+  <link rel="modulepreload" href="./js/systems/events.js">
+  <link rel="modulepreload" href="./js/systems/hazards.js">
+  <link rel="modulepreload" href="./js/systems/modules.js">
+  <link rel="modulepreload" href="./js/systems/origin.js">
+  <link rel="modulepreload" href="./js/systems/perks.js">
+  <link rel="modulepreload" href="./js/systems/records.js">
+  <link rel="modulepreload" href="./js/systems/resources.js">
+  <link rel="modulepreload" href="./js/systems/roads.js">
+  <link rel="modulepreload" href="./js/systems/travel.js">
+  <link rel="modulepreload" href="./js/systems/tuning.js">
+  <link rel="modulepreload" href="./js/systems/upgrades.js">
+  <link rel="modulepreload" href="./js/ui/charts.js">
+  <link rel="modulepreload" href="./js/ui/components/dom.js">
+  <link rel="modulepreload" href="./js/ui/components/icons.js">
+  <link rel="modulepreload" href="./js/ui/components/kit.js">
+  <link rel="modulepreload" href="./js/ui/components/toast.js">
+  <link rel="modulepreload" href="./js/ui/help.js">
+  <link rel="modulepreload" href="./js/ui/moments.js">
+  <link rel="modulepreload" href="./js/ui/routeMap.js">
+  <link rel="modulepreload" href="./js/ui/screens/flight.js">
+  <link rel="modulepreload" href="./js/ui/screens/logs.js">
+  <link rel="modulepreload" href="./js/ui/screens/menus.js">
+  <link rel="modulepreload" href="./js/ui/screens/ship.js">
+  <link rel="modulepreload" href="./js/ui/tuner.js">
+  <link rel="modulepreload" href="./js/ui/tutorial.js">
+  <style>
+    /* The loading screen lives here so it shows before anything else has arrived. */
+    #boot { position: fixed; inset: 0; z-index: 60; display: grid; place-content: center; justify-items: center; gap: 14px; background: #060a1a radial-gradient(circle at 50% 42%, #101b42, #060a1a 62%); color: #f0e9d6; font: 400 16px/1.4 "Albert Sans", system-ui, sans-serif; transition: opacity .5s; }
+    #boot.done { opacity: 0; pointer-events: none; }
+    #boot b { font: 400 44px/1 Forum, "Palatino Linotype", Georgia, serif; }
+    #boot svg { width: 132px; height: 132px; overflow: visible; }
+    #boot .turn { transform-origin: 60px 60px; animation: boot-turn 3.4s linear infinite; }
+    #boot .turn.slow { animation-duration: 7.5s; }
+    #boot .bar { width: 180px; height: 2px; background: rgba(227, 179, 91, .22); overflow: hidden; }
+    #boot .bar i { display: block; height: 100%; width: 100%; background: #e3b35b; transform-origin: 0 0; transform: scaleX(.08); transition: transform .3s; }
+    #boot p { margin: 0; color: #a6aecb; min-height: 1.4em; }
+    #boot button { min-height: 46px; padding: 0 20px; border: 1px solid #e3b35b; border-radius: 3px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+    #boot button[hidden] { display: none; }
+    @keyframes boot-turn { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #boot .turn { animation: none; } }
+  </style>
 </head>
 <body>
   <canvas id="sky" aria-hidden="true"></canvas>
   <canvas id="chart" aria-label="Star chart"></canvas>
   <main id="ui"></main>
-  <noscript>Xeno-Chart needs JavaScript to run.</noscript>
-  <script type="module" src="./js/main.js"></script>
+  <div id="boot" role="status">
+    <svg viewBox="0 0 120 120" aria-hidden="true" fill="none">
+      <circle cx="60" cy="60" r="34" stroke="#e3b35b" stroke-opacity=".3"/>
+      <circle cx="60" cy="60" r="54" stroke="#6ff0c0" stroke-opacity=".25" stroke-dasharray="2 5"/>
+      <circle cx="60" cy="60" r="11" fill="#ffd68a"/>
+      <g class="turn"><circle cx="94" cy="60" r="4.5" fill="#8fc4ff"/></g>
+      <g class="turn slow"><circle cx="60" cy="6" r="6" fill="#6ff0c0"/></g>
+    </svg>
+    <b>Xeno-Chart</b>
+    <span class="bar"><i></i></span>
+    <p>Lighting the stars</p>
+    <button type="button" hidden onclick="location.reload()">Reload</button>
+  </div>
+  <script>
+    // Both of these can happen before the game's own scripts have arrived.
+    addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.installPrompt = e; });
+    window.bootStuck = function (text) {
+      var b = document.getElementById('boot');
+      if (!b || b.classList.contains('done')) return;
+      b.querySelector('p').textContent = text;
+      b.querySelector('button').hidden = false;
+    };
+    window.bootTimer = setTimeout(function () { window.bootStuck('This is taking longer than usual.'); }, 20000);
+  </script>
+  <noscript><style>#boot { display: none; }</style>Xeno-Chart needs JavaScript to run.</noscript>
+  <script type="module" src="./js/main.js" onerror="bootStuck('The game could not be loaded.')"></script>
 </body>
 </html>
