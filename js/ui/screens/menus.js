@@ -215,7 +215,7 @@ export function gameOver(gs, stage, root) {
   const shareBtn = button('Copy result', () => copyText(share, shareBtn), { iconName: 'copy' });
   root.replaceChildren(el('section', { className: `page ending ${save.gameOverReason === 'origin' ? 'won' : ''}` }, [
     el('header', {}, [el('h1', { text: title }), para(text), el('p', { className: 'score' }, [el('span', { text: 'Score' }), el('b', { text: total.toLocaleString('en') })])]),
-    el('div', { className: 'page-body' }, tabs([['run', 'This run'], ['journal', 'Journal']], (k) => (k === 'journal' ? journalList(save) : [
+    el('div', { className: 'page-body' }, tabs([['run', 'This run'], ['journal', 'Journal']], (k) => (k === 'journal' ? journalList(save, gs.baseSeedInt) : [
       el('dl', { className: 'facts two' }, [
         fact('Systems visited', String(save.stats.systemsVisited.length)), fact('Jumps', String(save.stats.jumpsMade)),
         fact('Species sampled', String(save.stats.lifeFound)), fact('Codex', `${found} of ${all}`),

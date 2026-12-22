@@ -60,10 +60,16 @@ export function runPass(save, planet, baseSeedInt, options) {
   if (!save.drill || save.drill.planetId !== planet.id) save.drill = { planetId: planet.id, pass: 0, hopper: {} };
   if (collapsed) {
     const keep = hasUpgrade(save, 'shock-hopper') ? 0.75 : DRILL_COLLAPSE_KEEP;
-    for (const m of Object.keys(save.drill.hopper)) save.drill.hopper[m] *= keep;
+    const lost = {};
+    for (const m of Object.keys(save.drill.hopper)) {
+      lost[m] = save.drill.hopper[m] * (1 - keep);
+      save.drill.hopper[m] *= keep;
+    }
     const { hauled } = haul(save);
     save.sealedSites[planet.id] = 'collapsed';
-    return { ok: true, collapsed: true, hauled, passes: preview.pass + 1 };
+    return {
+      ok: true, collapsed: true, hauled, lost, passes: preview.pass + 1,
+    };
   }
   for (const [m, g] of Object.entries(preview.gain)) save.drill.hopper[m] = (save.drill.hopper[m] || 0) + g;
   save.drill.pass += 1;

@@ -145,6 +145,7 @@ export class GameState {
     this.save = save;
     this.currentSlot = slot;
     this.baseSeedInt = baseSeedInt;
+    this.offersAnnounced = undefined;
     this.global.runsStarted = (this.global.runsStarted || 0) + 1;
     this.persistGlobal();
     this.persistSave();
@@ -171,6 +172,7 @@ export class GameState {
   }
 
   adopt(save, slot) {
+    this.offersAnnounced = undefined;
     this.save = normalizeSave(save);
     this.currentSlot = slot;
     this.baseSeedInt = seedToInt(save.seed);

@@ -78,6 +78,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
   let surveyFx = null;
   let scanFx = null;
   let beam = null;
+  let cargo = null; // a haul rising to the ship, or a collapse spilling it
   let shake = 0;
   let menuLook = 0;
   const arrivals = new Map(); // system id -> clock when it lit up
@@ -245,6 +246,22 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     g.save();
     g.globalAlpha = alpha;
     const zone = habitableIndexRange(sys.planets.length, star.class);
+    if ((mode !== 'planet' || move) && zone.lo >= 0 && star.stable) {
+      // the temperate band, where water stays liquid
+      const inner = (orbitRadius(sys, zone.lo) - 2.15) * su;
+      const outer = (orbitRadius(sys, zone.hi) + 2.15) * su;
+      g.fillStyle = 'rgba(111,240,192,.075)';
+      g.beginPath();
+      g.ellipse(c.x, c.y, outer, outer * tl, 0, 0, Math.PI * 2);
+      g.ellipse(c.x, c.y, Math.max(1, inner), Math.max(1, inner) * tl, 0, Math.PI * 2, 0, true);
+      g.fill('evenodd');
+      g.setLineDash([2, 6]);
+      g.strokeStyle = 'rgba(111,240,192,.32)';
+      g.lineWidth = 1;
+      for (const rr of [inner, outer]) { g.beginPath(); g.ellipse(c.x, c.y, rr, rr * tl, 0, 0, 7); g.stroke(); }
+      g.setLineDash([]);
+      if (mode === 'system' && !move) text('Habitable zone', c.x, c.y - outer * tl - 7, 'rgba(111,240,192,.85)', 12, 'center', 600);
+    }
     if (mode !== 'planet' || move) {
       for (const p of sys.planets) {
         const r = orbitRadius(sys, p.index) * su;
@@ -319,7 +336,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       const light = [-Math.cos(a), -Math.sin(a) * tl, Math.max(focused ? 0.42 : 0.12, -Math.sin(a) * Math.sqrt(1 - tl * tl))];
       const look = planetLook(planet, gs.baseSeedInt);
       const reveal = revealOf(sys, planet);
-      if (focused) drawMoons(planet, px, r, light, reveal, -1);
+      if (focused) { moonOrbits(planet, px, r, reveal, -1); drawMoons(planet, px, r, light, reveal, -1); }
       erase(px.x, px.y, r);
       planetBody(px.x, px.y, r, look, light, reveal);
       if (planet.binaryCompanion && reveal > 0) {
@@ -330,7 +347,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         erase(bx, by, kr);
         planetBody(bx, by, kr, planetLook({ ...planet.binaryCompanion, id: planet.id + BINARY_COMPANION_ID }, gs.baseSeedInt), light, reveal);
       }
-      if (focused) drawMoons(planet, px, r, light, reveal, 1);
+      if (focused) { moonOrbits(planet, px, r, reveal, 1); drawMoons(planet, px, r, light, reveal, 1); }
       if (mode === 'system') {
         hits.push({ type: 'planet', id: planet.id, x: px.x, y: px.y, r: Math.max(24, r * 1.5) });
         if (!move && !warp) planetLabel(sys, planet, px, r, reveal, alpha);
@@ -374,6 +391,24 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     g.beginPath();
     g.arc(x, y, r, 0, 7);
     g.fill();
+    g.restore();
+  }
+
+  /** Dashed moon orbits, the half behind the planet or the half in front. */
+  function moonOrbits(planet, px, r, reveal, side) {
+    if (reveal < 0.5 || !planet.moonCount) return;
+    const ring = planetLook(planet, gs.baseSeedInt).uRing;
+    g.save();
+    g.setLineDash([3, 6]);
+    g.lineWidth = 1;
+    g.strokeStyle = 'rgba(240,233,214,.26)';
+    for (let i = 0; i < planet.moonCount; i++) {
+      const d = r * ((ring ? 2.35 : 1.5) + i * 0.34);
+      g.beginPath();
+      if (side < 0) g.ellipse(px.x, px.y, d, d * 0.3, 0, Math.PI, Math.PI * 2);
+      else g.ellipse(px.x, px.y, d, d * 0.3, 0, 0, Math.PI);
+      g.stroke();
+    }
     g.restore();
   }
 
@@ -453,6 +488,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       angle = -Math.PI * 0.66;
       light = Math.atan2(c.y - p.y, c.x - p.x);
       if (beam) drawBeam(x, y, p.x + r * 0.5, p.y - r * 0.42, size);
+      if (cargo) drawCargo(x, y, p.x + r * 0.5, p.y - r * 0.42, p, r, size);
     } else {
       const a = clock * 0.03 + 2.4;
       const d = (starRadius(sys.star) * 1.5 + 2.4) * su;
@@ -467,6 +503,201 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     drawShip(g, x, y, size, {
       angle, light, damaged: !!gs.save.moduleDisabled, hull: hullHex(gs.save.hullColor), shipClass: gs.save.shipClass, upgrades: gs.save.upgrades, thrust: planet ? 0.1 : 0.25, t: clock,
     });
+    g.restore();
+  }
+
+  const CARGO_COLOR = {
+    ore: '#d6a27c', ice: '#cfe6ff', water: '#5fb0f0', hydrogen: '#d3b2ff',
+  };
+
+  function crate(x, y, s, color, alpha) {
+    g.globalAlpha = alpha;
+    g.fillStyle = color;
+    g.strokeStyle = 'rgba(6,10,26,.85)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.roundRect(x - s, y - s * 0.75, s * 2, s * 1.5, s * 0.3);
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(x - s, y);
+    g.lineTo(x + s, y);
+    g.stroke();
+  }
+
+  /** Crates of each mineral: risen to the ship on a haul; on a collapse, most fall back and only some escape. */
+  function drawCargo(sx, sy, ix, iy, centre, r, size) {
+    const { k, kind, lost, saved } = cargo;
+    const u = clamp(r / 80, 1, 2.6); // effects grow with the planet on screen
+    const crates = [];
+    const push = (map, fate) => {
+      for (const [m, v] of Object.entries(map)) {
+        const n = Math.max(1, Math.min(9, Math.round(v / 3)));
+        for (let i = 0; i < n; i++) crates.push({ m, fate, i, n });
+      }
+    };
+    push(saved, 'up');
+    push(lost, 'down');
+    g.save();
+    if (kind === 'haul') {
+      // tractor beam
+      const fade = Math.sin(Math.PI * clamp(k * 1.1, 0, 1));
+      const grad = g.createLinearGradient(ix, iy, sx, sy);
+      grad.addColorStop(0, `rgba(143,196,255,${0.05 * fade})`);
+      grad.addColorStop(1, `rgba(143,196,255,${0.3 * fade})`);
+      g.fillStyle = grad;
+      const nx = -(sy - iy);
+      const ny = sx - ix;
+      const nl = Math.hypot(nx, ny) || 1;
+      g.beginPath();
+      const bw = 26 * u;
+      g.moveTo(sx + (nx / nl) * 6, sy + (ny / nl) * 6);
+      g.lineTo(ix + (nx / nl) * bw, iy + (ny / nl) * bw);
+      g.lineTo(ix - (nx / nl) * bw, iy - (ny / nl) * bw);
+      g.lineTo(sx - (nx / nl) * 6, sy - (ny / nl) * 6);
+      g.fill();
+      // sparks drifting up the beam
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 18; i++) {
+        const t = (k * 1.6 + i / 18) % 1;
+        const side = Math.sin(i * 7.3) * bw * (1 - t) * 0.8;
+        const px = lerp(ix, sx, t) + (nx / nl) * side;
+        const py = lerp(iy, sy, t) + (ny / nl) * side;
+        g.fillStyle = `rgba(190,222,255,${0.7 * fade * Math.sin(Math.PI * t)})`;
+        g.beginPath();
+        g.arc(px, py, 1.4 * u, 0, 7);
+        g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+      // a glowing pad where the load lifts off
+      const pad = g.createRadialGradient(ix, iy, 0, ix, iy, 30 * u);
+      pad.addColorStop(0, `rgba(190,222,255,${0.45 * fade})`);
+      pad.addColorStop(1, 'rgba(190,222,255,0)');
+      g.fillStyle = pad;
+      g.fillRect(ix - 30 * u, iy - 30 * u, 60 * u, 60 * u);
+    } else {
+      // the ground gives way: a flash, cracks across the surface, a dust plume
+      const flash = Math.max(0, 1 - k * 4);
+      g.fillStyle = `rgba(255,122,102,${0.35 * flash})`;
+      g.fillRect(0, 0, W, H);
+      g.save();
+      g.beginPath();
+      g.arc(centre.x, centre.y, r, 0, 7);
+      g.clip();
+      // the ground sinks: a dark crater opens and stays a while
+      const hole = 26 * u * Math.min(1, k * 2.5);
+      const fadeOut = clamp((1 - k) * 2.5, 0, 1);
+      const sink = g.createRadialGradient(ix, iy, 0, ix, iy, hole * 1.8);
+      sink.addColorStop(0, `rgba(8,4,6,${0.85 * fadeOut})`);
+      sink.addColorStop(0.5, `rgba(40,14,10,${0.55 * fadeOut})`);
+      sink.addColorStop(1, 'rgba(40,14,10,0)');
+      g.fillStyle = sink;
+      g.fillRect(ix - hole * 2, iy - hole * 2, hole * 4, hole * 4);
+      const crackA = 0.95 * fadeOut;
+      for (const [w, a] of [[7 * u, 0.18], [2.2 * u, 1]]) {
+        g.strokeStyle = `rgba(255,140,80,${crackA * a})`;
+        g.lineWidth = w;
+        g.lineCap = 'round';
+        for (let i = 0; i < 11; i++) {
+          let ang = i * 0.57 + 0.3;
+          let x = ix;
+          let y = iy;
+          g.beginPath();
+          g.moveTo(x, y);
+          const len = r * (0.5 + (i % 3) * 0.15) * Math.min(1, k * 2.4);
+          for (let j = 0; j < 6; j++) {
+            ang += Math.sin(i * 3.1 + j * 1.7) * 0.55;
+            x += Math.cos(ang) * len / 6;
+            y += Math.sin(ang) * len / 6;
+            g.lineTo(x, y);
+          }
+          g.stroke();
+        }
+      }
+      // molten glow at the bottom of the shaft
+      const glow = g.createRadialGradient(ix, iy, 0, ix, iy, 14 * u);
+      glow.addColorStop(0, `rgba(255,170,90,${0.9 * fadeOut * Math.min(1, k * 4)})`);
+      glow.addColorStop(1, 'rgba(255,120,60,0)');
+      g.fillStyle = glow;
+      g.fillRect(ix - 14 * u, iy - 14 * u, 28 * u, 28 * u);
+      g.restore();
+      // rock chunks thrown out
+      g.fillStyle = 'rgba(120,96,74,1)';
+      for (let i = 0; i < 14; i++) {
+        const a = -Math.PI / 2 + Math.sin(i * 2.9) * 1.4;
+        const v = (30 + (i % 4) * 14) * u;
+        const t = clamp(k * 1.5, 0, 1);
+        const px = ix + Math.cos(a) * v * t;
+        const py = iy + Math.sin(a) * v * t + t * t * 40 * u;
+        g.globalAlpha = 1 - t;
+        g.beginPath();
+        g.arc(px, py, (1.5 + (i % 3)) * u, 0, 7);
+        g.fill();
+      }
+      g.globalAlpha = 1;
+      for (let i = 0; i < 16; i++) {
+        const a = -Math.PI / 2 + Math.sin(i * 2.3) * 1.2;
+        const d = (10 + k * (40 + (i % 5) * 16)) * u;
+        const pr = (8 + k * (18 + (i % 4) * 6)) * u;
+        const grd = g.createRadialGradient(ix + Math.cos(a) * d, iy + Math.sin(a) * d, 0, ix + Math.cos(a) * d, iy + Math.sin(a) * d, pr);
+        grd.addColorStop(0, `rgba(184,154,114,${0.42 * (1 - k)})`);
+        grd.addColorStop(1, 'rgba(184,154,114,0)');
+        g.fillStyle = grd;
+        g.fillRect(ix + Math.cos(a) * d - pr, iy + Math.sin(a) * d - pr, pr * 2, pr * 2);
+      }
+      for (let i = 0; i < 3; i++) {
+        const f = clamp(k * 2.2 - i * 0.15, 0, 1);
+        g.strokeStyle = `rgba(255,122,102,${0.8 * (1 - f)})`;
+        g.lineWidth = 2.5;
+        g.beginPath();
+        g.arc(ix, iy, (6 + f * 70) * u, 0, 7);
+        g.stroke();
+      }
+    }
+    for (const c of crates) {
+      const delay = (c.i / Math.max(1, c.n)) * 0.35 + (c.fate === 'down' ? 0 : 0.1);
+      const f = clamp((k - delay) / 0.55, 0, 1);
+      if (f <= 0) continue;
+      const spread = (c.i - (c.n - 1) / 2) * 9 * u;
+      let x;
+      let y;
+      let alpha = 1;
+      if (c.fate === 'up') {
+        const e = ease(f);
+        x = lerp(ix + spread, sx, e);
+        y = lerp(iy, sy, e) - Math.sin(e * Math.PI) * 14 * u;
+        alpha = f < 0.95 ? 1 : (1 - f) * 20;
+      } else {
+        // flung up, then swallowed by the shaft
+        const up = Math.sin(f * Math.PI);
+        x = ix + spread * 2 * f + Math.sin(c.i * 5.1) * 8 * f;
+        y = iy - up * (34 + (c.i % 3) * 14) * u + f * f * 16 * u;
+        alpha = 1 - f * f;
+      }
+      // lost crates shrink as they fall back into the hole
+      const sz = (c.fate === 'down' ? 6 * (1 - f * 0.6) : 6) * Math.min(u, 1.8);
+      crate(x, y, sz, CARGO_COLOR[c.m] || '#e3b35b', alpha);
+    }
+    g.globalAlpha = 1;
+    // what it amounted to
+    const tag = (map, sign, color, x, y) => {
+      const parts = Object.entries(map).filter(([, v]) => v >= 0.5).map(([m, v]) => `${sign}${Math.round(v)} ${m}`);
+      if (!parts.length) return;
+      const rise = clamp(k * 1.4, 0, 1) * 24;
+      g.globalAlpha = clamp((1 - k) * 3, 0, 1) * clamp(k * 4, 0, 1);
+      text(parts.join('  '), x, y - rise, color, 18, 'center', 600);
+      g.globalAlpha = 1;
+    };
+    if (kind === 'collapse') tag(lost, '−', CORAL, ix, iy - 50 * u);
+    tag(saved, '+', VELLUM, sx, sy - size - 10);
+    if (kind === 'haul' && k > 0.55) {
+      const f = (k - 0.55) / 0.45;
+      g.strokeStyle = `rgba(143,196,255,${0.8 * (1 - f)})`;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(sx, sy, size * (0.8 + f * 0.8), 0, 7);
+      g.stroke();
+    }
     g.restore();
   }
 
@@ -1061,7 +1292,8 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     resize();
 
     for (const k of ['l', 'r', 't', 'b']) insets[k] += (insetTarget[k] - insets[k]) * (1 - Math.exp(-dt * 8));
-    for (const [fx, d] of [[surveyFx, 1.5], [scanFx, 1.8], [beam, beam?.d || 1]]) if (fx) fx.k += dt / d;
+    for (const [fx, d] of [[surveyFx, 1.5], [scanFx, 1.8], [beam, beam?.d || 1], [cargo, cargo?.d || 1]]) if (fx) fx.k += dt / d;
+    if (cargo?.k >= 1) { const f = cargo; cargo = null; f.done?.(); }
     if (surveyFx?.k >= 1) { const f = surveyFx; surveyFx = null; f.done?.(); }
     if (scanFx?.k >= 1) { const f = scanFx; scanFx = null; f.done?.(); }
     if (beam?.k >= 1) { const f = beam; beam = null; f.done?.(); }
@@ -1204,6 +1436,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       surveyFx = null;
       scanFx = null;
       beam = null;
+      cargo = null;
       galaxyPos = null;
       galaxyScale = clamp(Math.min(freeW(), freeH()) / (gs.sensorRange() * 2.5), 8, 26);
       mode = gs.view;
@@ -1269,8 +1502,22 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     },
     drill(done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 0.85, color: BRASS, debris: true, done }; },
     sample(life, done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 1.3, color: chemColor(life.biochemistry), done }; },
-    collapse() { if (!reducedMotion()) shake = 1; },
-    busy: () => !!(warp || surveyFx || scanFx || beam),
+    /** The shaft gives way: shake, cracks, and the lost part of the hopper falling back in. */
+    collapse(lost, saved, done) {
+      if (reducedMotion()) { done?.(); return; }
+      shake = 1;
+      cargo = {
+        kind: 'collapse', k: 0, d: 2.6, lost, saved, done,
+      };
+    },
+    /** Crates rising from the planet into the hold. */
+    haul(saved, done) {
+      if (reducedMotion()) { done?.(); return; }
+      cargo = {
+        kind: 'haul', k: 0, d: 1.8, lost: {}, saved, done,
+      };
+    },
+    busy: () => !!(warp || surveyFx || scanFx || beam || cargo),
     screenPos: (pos) => toPx(pos),
     get hits() { return hits; },
   };

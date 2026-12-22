@@ -148,16 +148,19 @@ export function render(gs, stage, root) {
 
   function drawHud() {
     const offers = pendingOffers(save);
-    hud.replaceChildren(
+    if (gs.offersAnnounced === undefined) gs.offersAnnounced = offers;
+    gs.offersAnnounced = Math.min(gs.offersAnnounced, offers);
+    hud.replaceChildren(...[
       el('div', { className: 'gauges' }, ['fuel', 'charge', 'oxygen', 'food'].map((k) => gauge(save, k))),
       questStrip(gs, stage),
+      offers ? el('button', { className: 'upgrade-pill', type: 'button', 'aria-label': offers > 1 ? `${offers} upgrades ready` : 'Upgrade ready', onClick: () => gs.show('SHIP') }, [el('span', { html: icon('settings', 16) }), el('span', { className: 'pill-long', text: offers > 1 ? `${offers} upgrades ready` : 'Upgrade ready' }), el('span', { className: 'pill-short', text: String(offers) })]) : null,
       el('nav', { className: 'tools' }, [
         iconOnly('ship', offers ? 'Ship: upgrade ready' : 'Ship', () => gs.show('SHIP'), { badge: offers > 0 }),
         iconOnly('codex', 'Codex', () => gs.show('CODEX'), { className: 'desk' }),
         iconOnly('journal', 'Journal', () => gs.show('JOURNAL'), { className: 'desk' }),
         iconOnly('menu', 'Menu', () => gs.show('PAUSED')),
       ]),
-    );
+    ].filter(Boolean));
   }
 
   function survey() {
@@ -195,7 +198,12 @@ export function render(gs, stage, root) {
       root.classList.remove('warping');
       if (r.target.isOrigin) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
       if (save.pendingEvent) showEvent(gs, again);
-      if (pendingOffers(save) && save.stats.systemsVisited.length <= 3) toast({ tier: 'notable', title: 'Upgrade ready', body: 'Open the ship to choose one', iconName: 'settings' });
+      const offers = pendingOffers(save);
+      if (offers > (gs.offersAnnounced || 0)) {
+        toast({ tier: 'rare', title: 'Upgrade ready', body: 'Three refits to choose from. Tap the gold button up top.', iconName: 'settings' });
+        playStinger('notable');
+      }
+      gs.offersAnnounced = offers;
     });
   }
 
@@ -216,11 +224,13 @@ export function render(gs, stage, root) {
       const r = gs.drillPass(planet);
       if (r.ok && !r.collapsed && !save.gameOver) next?.();
       if (r.collapsed) {
-        stage.collapse();
         playCollapseCue();
         vibrateForTier('landmark');
-        const kept = Object.entries(r.hauled).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ');
-        toast({ tier: 'notable', title: isGas(planet) ? 'The scoop tore' : 'The shaft collapsed', body: kept ? `You saved ${kept}` : 'Nothing saved', iconName: 'distress' });
+        const list = (map) => Object.entries(map).filter(([, v]) => v >= 0.5).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ');
+        lastHaul = { planetId: planet.id, hauled: r.hauled, lost: r.lost };
+        during((done) => stage.collapse(r.lost, r.hauled, done), () => {
+          toast({ tier: 'notable', title: isGas(planet) ? 'The scoop tore' : 'The shaft collapsed', body: `Lost ${list(r.lost) || 'nothing'}. Saved ${list(r.hauled) || 'nothing'}.`, iconName: 'distress' });
+        });
       }
     });
   }
@@ -239,6 +249,7 @@ export function render(gs, stage, root) {
     const r = gs.haulDrill();
     if (!r.ok) return;
     lastHaul = { planetId, hauled: r.hauled };
+    during((done) => stage.haul(r.hauled, done));
     playHarvestCue();
     toast({ tier: 'minor', title: 'Hauled aboard', body: Object.entries(r.hauled).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ') || 'Empty', iconName: 'cargo' });
     again();
@@ -412,7 +423,8 @@ export function render(gs, stage, root) {
     const sys = gs.currentSystem();
     const next = sys.planets.find((q) => q.id !== planet.id && canDrill(save, q));
     return el('div', { className: 'haul-report' }, [
-      kinds.length ? el('p', {}, [el('b', { text: 'Hauled aboard ' }), amounts(lastHaul.hauled)]) : para('Nothing came up.', 'dim'),
+      lastHaul.lost ? el('p', {}, [el('b', { className: 'bad', text: 'Lost in the collapse ' }), amounts(Object.fromEntries(Object.entries(lastHaul.lost).map(([k, v]) => [k, -v])))]) : null,
+      kinds.length ? el('p', {}, [el('b', { text: lastHaul.lost ? 'Saved ' : 'Hauled aboard ' }), amounts(lastHaul.hauled)]) : para('Nothing came up.', 'dim'),
       ...kinds.map((m) => para(USES[m], 'dim')),
       next ? button(`Next: ${String.fromCharCode(65 + next.index)}, ${Object.keys(next.minerals).filter((m) => room(m) >= 0.5).join(' and ')}`, () => gs.focus('planet', { planetId: next.id }), { kind: 'quiet', iconName: 'planet' }) : para('Nothing else here has anything your hold can take.', 'fine'),
     ]);

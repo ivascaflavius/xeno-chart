@@ -97,10 +97,11 @@ function candidateJumpFuelCosts(save, baseSeedInt) {
   const costs = [];
   if (currentSys.wormholeTo && wormholeKnown(save, currentSys)) {
     const target = getSystem(baseSeedInt, currentSys.wormholeTo);
-    costs.push(computeWormholeJumpCost(save, target.hazard).fuel);
+    if (target) costs.push(computeWormholeJumpCost(save, target.hazard).fuel);
   }
   for (const id of ids) {
     const target = getSystem(baseSeedInt, id);
+    if (!target) continue;
     const distance = distanceLy(currentSys.pos, target.pos);
     costs.push(computeJumpCost(save, distance, target.hazard).fuel);
   }
