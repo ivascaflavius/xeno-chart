@@ -4,15 +4,17 @@ import { icon } from '../components/icons.js';
 import { page, para, tabs } from '../components/kit.js';
 import { starThumb, planetThumb, lifeThumb } from '../../render/thumbs.js';
 import {
-  STAR_CLASSES, PLANET_CLASSES, BIOCHEMISTRY_TYPES, LIFE_STAGES, ACHIEVEMENTS,
+  STAR_CLASSES, PLANET_CLASSES, BIOCHEMISTRY_TYPES, LIFE_STAGES, ACHIEVEMENTS, LIFE_FAMILIES,
 } from '../../data/constants.js';
 import { generateCladeName } from '../../procgen/names.js';
 import { getSystem } from '../../procgen/galaxy.js';
-import { familyOf } from '../../procgen/origins.js';
+import { familyOf, originCell } from '../../procgen/origins.js';
+import { planetDesignation } from '../../procgen/names.js';
+import { isFound, originProgress } from '../../systems/origin.js';
 import { runRecords, catalogue } from '../../systems/records.js';
 import { planetScatter, starBars, resourceLines } from '../charts.js';
 import { choices } from '../components/kit.js';
-import { LIFE_FAMILIES } from '../../data/constants.js';
+
 
 export function codexItems(track) {
   if (track === 'stellar') return STAR_CLASSES.map((c) => ({ key: c.key, name: c.short, image: () => starThumb(c.key) }));
@@ -28,34 +30,129 @@ export function codexItems(track) {
   })));
 }
 
-const grid = (save, track) => {
-  const items = codexItems(track);
-  const found = save.codex[track];
-  const n = items.filter((i) => found[i.key]).length;
+// --- Catalogue: everything found, one tab with a section per kind ---
+
+const figure = (found, item) => (found
+  ? el('figure', {}, [el('img', { src: item.image(), alt: '' }), el('figcaption', { text: item.name })])
+  : el('figure', { className: 'missing' }, [el('span', { className: 'unknown' }), el('figcaption', { className: 'sr', text: 'Not yet found' })]));
+
+function catalogueTab(save) {
+  const section = (title, track, body) => {
+    const items = codexItems(track);
+    const n = items.filter((i) => save.codex[track][i.key]).length;
+    return el('details', { className: 'cat', open: true }, [
+      el('summary', {}, [el('h2', { text: title }), el('span', { className: 'dim', text: `${n} of ${items.length}` })]),
+      body(items),
+    ]);
+  };
+  const grid = (track) => (items) => el('div', { className: 'codex-grid' }, items.map((i) => figure(save.codex[track][i.key], i)));
   return [
-    para(`${n} of ${items.length} found on this chart.`, 'dim'),
-    el('div', { className: 'codex-grid' }, items.map((i) => (found[i.key]
-      ? el('figure', {}, [el('img', { src: i.image(), alt: '' }), el('figcaption', { text: i.name })])
-      : el('figure', { className: 'missing' }, [el('span', { className: 'unknown' }), el('figcaption', { className: 'sr', text: 'Not yet found' })])))),
+    para('Every kind of star, world and life on this chart. Silhouettes are still out there.', 'dim'),
+    section('Stars', 'stellar', grid('stellar')),
+    section('Planets', 'planetary', grid('planetary')),
+    section('Life', 'biological', (items) => el('div', { className: 'life-rows' }, BIOCHEMISTRY_TYPES.map((b) => el('div', { className: 'life-row-cat' }, [
+      el('h3', { text: b.label }),
+      el('div', { className: 'codex-grid' }, items.filter((i) => i.key.startsWith(`${b.key}:`)).map((i) => figure(save.codex.biological[i.key], { ...i, name: i.name.split(', ')[1] }))),
+    ])))),
   ];
-};
+}
+
+// --- Lineage: a family tree per kind of life, filling in as you sample ---
+
+const STAGE_ORDER = ['microbial', 'simple', 'complex', 'intelligent'];
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function familyTree(gs, family, sampled, detected) {
+  const { baseSeedInt: seed, save } = gs;
+  const origin = originCell(seed, family.key);
+  const cell = (systemId) => { const [x, y] = systemId.split(',').map(Number); return Math.hypot(x - origin.gx, y - origin.gy); };
+  const clades = new Map();
+  for (const d of [...sampled, ...detected]) {
+    if (!clades.has(d.genesisMarkerId)) clades.set(d.genesisMarkerId, { id: d.genesisMarkerId, dist: cell(d.systemId), leaves: [] });
+    clades.get(d.genesisMarkerId).leaves.push(d);
+  }
+  const list = [...clades.values()].sort((x, y) => x.dist - y.dist);
+  for (const c of list) c.leaves.sort((x, y) => (x.unsampled - y.unsampled) || STAGE_ORDER.indexOf(x.stage) - STAGE_ORDER.indexOf(y.stage));
+  list.push({ id: 'ghost', ghost: true, leaves: [{ ghost: true }] });
+
+  const LW = 112;
+  const leaves = list.flatMap((c) => c.leaves);
+  const W = Math.max(leaves.length * LW, 300);
+  const rootY = 46;
+  const cladeY = 132;
+  const leafY = 196;
+  let i = 0;
+  for (const c of list) {
+    for (const l of c.leaves) { l.x = (i + 0.5) * LW + (W - leaves.length * LW) / 2; i += 1; }
+    c.x = (c.leaves[0].x + c.leaves[c.leaves.length - 1].x) / 2;
+  }
+  const rootX = W / 2;
+  const col = family.color;
+  const found = isFound(save, family.key);
+  const parts = [];
+  for (const c of list) {
+    const dash = c.ghost ? ' stroke-dasharray="3 5" opacity=".5"' : '';
+    parts.push(`<path d="M${rootX} ${rootY + 16}V${(rootY + cladeY) / 2}H${c.x}V${cladeY - 6}" fill="none" stroke="${col}" stroke-width="1.6"${dash}/>`);
+    for (const l of c.leaves) {
+      const ld = l.ghost || l.unsampled ? ' stroke-dasharray="3 5" opacity=".6"' : '';
+      parts.push(`<path d="M${c.x} ${cladeY + 6}V${(cladeY + leafY) / 2 - 6}H${l.x}V${leafY - 4}" fill="none" stroke="${col}" stroke-width="1.2"${ld}/>`);
+    }
+    if (!c.ghost) {
+      parts.push(`<circle cx="${c.x}" cy="${cladeY}" r="5" fill="${col}"/>`);
+      parts.push(`<text x="${c.x}" y="${cladeY - 12}" class="t-clade">${esc(generateCladeName(seed, c.id))}</text>`);
+    } else parts.push(`<text x="${c.x}" y="${cladeY - 12}" class="t-dim">Still to find</text>`);
+  }
+  for (const l of leaves) {
+    if (l.ghost) {
+      parts.push(`<circle cx="${l.x}" cy="${leafY + 30}" r="26" fill="none" stroke="${col}" stroke-dasharray="3 5" opacity=".5"/><text x="${l.x}" y="${leafY + 36}" class="t-q">?</text>`);
+      parts.push(`<text x="${l.x}" y="${leafY + 80}" class="t-dim">More branches</text>`);
+    } else if (l.unsampled) {
+      parts.push(`<circle cx="${l.x}" cy="${leafY + 30}" r="26" fill="none" stroke="${col}" stroke-dasharray="3 5"/><text x="${l.x}" y="${leafY + 36}" class="t-q" fill="${col}">?</text>`);
+      parts.push(`<text x="${l.x}" y="${leafY + 80}" class="t-name">Not sampled</text><text x="${l.x}" y="${leafY + 96}" class="t-dim">${esc(l.where)}</text>`);
+    } else {
+      parts.push(`<image href="${lifeThumb(l)}" x="${l.x - 32}" y="${leafY - 2}" width="64" height="64"/>`);
+      parts.push(`<text x="${l.x}" y="${leafY + 80}" class="t-name">${esc(l.speciesName)}</text><text x="${l.x}" y="${leafY + 96}" class="t-dim">${esc(`${l.stageLabel}${l.biochemistry === 'carbon-rna' ? ', RNA' : ''}`)}</text>`);
+    }
+  }
+  parts.push(`<circle cx="${rootX}" cy="${rootY}" r="15" fill="${found ? col : 'none'}" stroke="${col}" stroke-width="2"${found ? '' : ' stroke-dasharray="4 4"'}/>`);
+  if (!found) parts.push(`<text x="${rootX}" y="${rootY + 5}" class="t-q" fill="${col}" style="font-size:16px">?</text>`);
+  parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : `${family.label}: origin unknown`)}</text>`);
+  const svg = `<svg viewBox="0 0 ${W} ${leafY + 104}" width="${W}" height="${leafY + 104}" role="img" aria-label="${esc(family.label)} family tree">${parts.join('')}</svg>`;
+  const q = originProgress(save, seed, family.key);
+  return el('section', { className: 'tree' }, [
+    el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : `${q.count} of ${q.needed} bearings` })]),
+    centred(el('div', { className: 'tree-scroll', html: svg })),
+  ]);
+}
+
+/** Scrolls a wide tree so its root starts in view on narrow screens. */
+function centred(box) {
+  requestAnimationFrame(() => { box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2; });
+  return box;
+}
 
 function lineage(gs) {
-  const all = Object.values(gs.save.lifeDiscoveries);
-  if (!all.length) return para('Sample life to start the family tree. Species found close together often share a branch.', 'dim');
-  const clades = new Map();
-  for (const d of all) {
-    const key = `${familyOf(d.biochemistry)}|${d.genesisMarkerId}`;
-    clades.set(key, [...(clades.get(key) || []), d]);
+  const { save, baseSeedInt: seed } = gs;
+  const sampled = Object.entries(save.lifeDiscoveries).map(([planetId, d]) => ({ ...d, planetId })).filter((d) => !getSystem(seed, d.systemId)?.originFamily);
+  const detected = [];
+  for (const [id, d] of Object.entries(save.discoveries)) {
+    if (d.tier !== 'close' || !['good', 'clean'].includes(save.scanQuality[id])) continue;
+    const sys = getSystem(seed, id);
+    for (const p of sys?.planets || []) {
+      if (!p.life || p.life.isOrigin || save.sampledPlanets[p.id]) continue;
+      detected.push({ ...p.life, systemId: id, unsampled: true, where: planetDesignation(sys.name, p.index) });
+    }
   }
-  return [...clades].map(([key, members]) => el('section', { className: 'clade' }, [
-    el('h2', { text: generateCladeName(gs.baseSeedInt, key.split('|')[1]) }),
-    para(LIFE_FAMILIES.find((f) => f.key === key.split('|')[0]).label, 'dim'),
-    el('div', { className: 'clade-row' }, members.map((m) => el('figure', {}, [
-      el('img', { src: lifeThumb(m), alt: '' }),
-      el('figcaption', {}, [el('b', { text: m.speciesName }), el('span', { className: 'dim', text: `${m.stageLabel}, ${getSystem(gs.baseSeedInt, m.systemId)?.name || ''}` })]),
-    ]))),
-  ]));
+  if (!sampled.length && !detected.length) return para('Sample life to start the family trees. Species that share a branch came from a common ancestor nearby.', 'dim');
+  return [
+    para('Each kind of life has its own tree, rooted at the world where it began. Branches nearest the root lie closest to it. Dashed question marks are life you have detected but not sampled, and the trees fill in as you go.', 'dim'),
+    ...LIFE_FAMILIES.map((f) => {
+      const mine = (d) => familyOf(d.biochemistry) === f.key;
+      const s1 = sampled.filter(mine);
+      const s2 = detected.filter(mine);
+      return s1.length || s2.length || isFound(save, f.key) ? familyTree(gs, f, s1, s2) : null;
+    }).filter(Boolean),
+  ];
 }
 
 function recordList(entries, onPick) {
@@ -91,23 +188,74 @@ function records(gs) {
 }
 
 export function codex(gs, stage, root) {
-  root.replaceChildren(page('Codex', () => gs.back(), tabs([['stellar', 'Stars'], ['planetary', 'Planets'], ['biological', 'Life'], ['lineage', 'Lineage'], ['records', 'Records']], (k) => {
+  root.replaceChildren(page('Codex', () => gs.back(), tabs([['catalogue', 'Catalogue'], ['lineage', 'Lineage'], ['records', 'Records']], (k) => {
     if (k === 'lineage') return lineage(gs);
     if (k === 'records') return records(gs);
-    return grid(gs.save, k);
+    return catalogueTab(gs.save);
   }), { wide: true }));
 }
 
-export const journalList = (save) => {
-  const entries = [...save.journal].reverse();
-  if (!entries.length) return para('Nothing yet. Scan, jump and drill, and it all ends up here.', 'dim');
-  return el('ol', { className: 'journal' }, entries.map((e) => el('li', {}, [
-    el('span', { className: 'dim', text: String(e.cycle) }), el('span', { html: icon(e.iconName || 'journal', 16) }), el('span', { text: e.text }),
-  ])));
+// --- Journal: the voyage, one stop at a time ---
+
+const KINDS = {
+  'scan-long': ['travel', 'scan'], 'scan-close': ['find', 'scan'], sample: ['find', 'life'], harvest: ['mine', 'mine'], jump: ['travel', 'travel'],
+  distress: ['travel', 'danger'], event: ['meet', 'meet'], upgrade: ['mine', 'mine'],
 };
+const FILTERS = [['all', 'All'], ['find', 'Discoveries'], ['travel', 'Travel'], ['mine', 'Mining and refits'], ['meet', 'Encounters']];
+
+/** The journal, grouped by stop: each jump opens a new chapter headed by its star. */
+export function journalList(save, seed) {
+  if (!save.journal.length) return para('Nothing yet. Scan, jump and drill, and it all ends up here.', 'dim');
+  const stops = [];
+  let stop = { systemId: save.stats.systemsVisited[0], cycle: 0, how: 'Set out from here', entries: [] };
+  for (const e of save.journal) {
+    if (e.type === 'jump') {
+      stops.push(stop);
+      stop = { systemId: e.systemId, cycle: e.cycle, how: e.iconName === 'wormhole' ? `Arrived through a wormhole, cycle ${e.cycle}` : `Arrived on cycle ${e.cycle}`, entries: [] };
+    } else stop.entries.push(e);
+  }
+  stops.push(stop);
+  const n = (t) => save.journal.filter((e) => e.type === t).length;
+  const hauled = Math.round(save.stats.totalHauled || 0);
+  const summary = el('p', { className: 'voyage' }, [`${save.stats.systemsVisited.length} systems, ${save.stats.lifeFound} species sampled, ${hauled} units hauled and ${n('event')} encounters, over ${save.stats.distanceTraveled.toFixed(0)} light-years.`]);
+  const body = el('div', { className: 'voyage-body' });
+  const draw = (filter) => {
+    const keep = (e) => filter === 'all' || KINDS[e.type]?.[0] === filter;
+    body.replaceChildren(...[...stops].reverse().map((st, idx) => {
+      const sys = st.systemId && seed !== undefined ? getSystem(seed, st.systemId) : null;
+      const rows = [...st.entries].reverse().filter(keep);
+      if (filter !== 'all' && !rows.length) return null;
+      return el('section', { className: `stop${idx === 0 ? ' now' : ''}` }, [
+        el('header', {}, [
+          sys ? el('img', { src: starThumb(sys.star.class, sys.id), alt: '' }) : el('span', { className: 'unknown' }),
+          el('div', {}, [el('h3', { text: sys ? sys.name : 'Unknown' }), el('span', { className: 'dim', text: idx === 0 ? `You are here. ${st.how}.` : st.how })]),
+        ]),
+        rows.length ? el('ol', {}, rows.map((e) => {
+          const life = e.type === 'sample' && e.planetId ? save.lifeDiscoveries[e.planetId] : null;
+          const kind = e.type === 'harvest' && e.text.startsWith('Shaft collapsed') ? 'danger' : KINDS[e.type]?.[1] || 'scan';
+          return el('li', { className: `entry k-${kind}` }, [
+            el('span', { className: 'entry-icon', html: icon(kind === 'danger' ? 'distress' : e.iconName || 'journal', 15) }),
+            el('span', { className: 'entry-text', text: e.text }),
+            life ? el('img', { className: 'entry-life', src: lifeThumb(life), alt: '' }) : null,
+            el('span', { className: 'entry-cycle', text: `c${e.cycle}` }),
+          ]);
+        })) : para('Passed through.', 'fine'),
+      ]);
+    }).filter(Boolean));
+  };
+  const strip = el('div', { className: 'filters' });
+  const pick = (k) => {
+    strip.replaceChildren(...FILTERS.map(([key, label]) => el('button', {
+      type: 'button', className: `filter${key === k ? ' on' : ''}`, 'aria-pressed': String(key === k), text: label, onClick: () => pick(key),
+    })));
+    draw(k);
+  };
+  pick('all');
+  return el('div', { className: 'voyage-wrap' }, [summary, strip, body]);
+}
 
 export function journal(gs, stage, root) {
-  root.replaceChildren(page('Journal', () => gs.back(), [para('Newest first. Numbers are the cycle it happened.', 'dim'), journalList(gs.save)]));
+  root.replaceChildren(page('Journal', () => gs.back(), [journalList(gs.save, gs.baseSeedInt)], { wide: true }));
 }
 
 export function achievements(gs, stage, root) {

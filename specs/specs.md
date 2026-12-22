@@ -8,6 +8,38 @@ both desktop (mouse) and mobile (touch) from the first build.
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
 
+## 000. Third pass (December 2026) — read with §00
+
+Additions on top of the second pass. No save changes; `SAVE_VERSION` stays 3.
+
+- **Collapse and haul animations.** `drillPass` on a collapse returns `lost`
+  (`hopper × (1 − keep)`) next to `hauled`. `stage.collapse(lost, saved, done)`
+  plays a screen shake, a coral flash, a sinkhole with glowing cracks clipped to
+  the planet, thrown rock, crates flung up and swallowed, and a "−N ore" tag.
+  `stage.haul(saved, done)` plays a tractor beam with sparks and crates rising
+  into the ship, then a ring flash and a "+N" tag. Both scale with the planet's
+  on-screen radius, skip under reduced motion, and count as `busy()`. The
+  haul report lists lost amounts in coral.
+- **Planet view:** moon orbits drawn as faint dashed ellipses (back half behind
+  the planet, front half over it), fainter than system-view orbits.
+- **System view:** the habitable zone is a shaded, labelled annulus with dashed
+  edges, drawn only for stable stars with a zone.
+- **Upgrade notice.** When offers are available the HUD shows a brass
+  "N upgrades ready" pill that opens SHIP (on phones a compact icon-and-count
+  chip beside the bearings bar). When a jump raises the count, a toast and a
+  stinger play once (`gs.offersAnnounced`, reset per expedition).
+- **Codex tabs are Catalogue / Lineage / Records.** Catalogue folds stars,
+  planets and life into collapsible sections; life is one row per chemistry
+  with its four stages. Lineage draws one tree per life family: root = that
+  family's Origin (dashed "?" until found), clades grouped by genesis marker and
+  ordered by distance to the Origin, sampled species as leaves, detected-but-
+  unsampled life as dashed "?" leaves, and a ghost "Still to find" branch.
+- **Journal** is grouped into stops (split at jump entries), newest first, each
+  headed by its star with a one-line arrival note, a run summary sentence on top,
+  filter chips (All, Discoveries, Travel, Mining and refits, Encounters) and
+  colour-coded rows; collapses are flagged as danger; sample rows show the life
+  thumbnail. The game-over screen uses the same journal.
+
 ## 00. Second pass (December 2026) — read this before §0
 
 Where this disagrees with §0 or anything later, this wins.
