@@ -1,6 +1,7 @@
 // Turns generated stars and planets into shader settings. Pure functions of
 // the object, with small seeded shifts so no two worlds of a class match.
 import { deriveSeedInt, Rng } from '../procgen/prng.js';
+import { starStats, planetStats } from '../procgen/stats.js';
 
 export function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -25,6 +26,10 @@ const CLASS_LOOK = {
 };
 const HOT_JUPITER = [['#ff9a5c', '#8a2c28', '#ffe0a8'], ['#e86a7c', '#5a1c44', '#ffc49a']];
 
+const FAMILY_GLOW = {
+  carbon: '#6ff0c0', silicon: '#8fc4ff', mirror: '#ff8ce4', polymer: '#e8c35a',
+};
+
 const cache = new Map();
 function memo(key, build) {
   if (!cache.has(key)) {
@@ -43,6 +48,7 @@ export function planetLook(planet, seed = 0) {
     const inhabited = planet.life?.stage === 'intelligent' && planet.life.techTier !== 'pre-industrial';
     let city = inhabited ? 1 : 0;
     if (planet.isOriginWorld) city = 2;
+    const glow = h(planet.isOriginWorld ? (FAMILY_GLOW[planet.originFamily] || '#59ffbf') : '#59ffbf');
     return {
       uKind: def.kind,
       uSeed: rng.float() * 40,
@@ -52,7 +58,8 @@ export function planetLook(planet, seed = 0) {
       uSea: (def.sea || 0) + (rng.float() - 0.5) * 0.08,
       uCloud: def.cloud ? def.cloud + (rng.float() - 0.5) * 0.2 : 0,
       uAtm: planet.hotJupiter ? 0.9 : def.atm,
-      uAtmCol: h(planet.isOriginWorld ? '#7dffd0' : planet.hotJupiter ? '#ff8a50' : def.atmCol),
+      uGlow: glow,
+      uAtmCol: h(planet.isOriginWorld ? (FAMILY_GLOW[planet.originFamily] || '#7dffd0') : planet.hotJupiter ? '#ff8a50' : def.atmCol),
       uGrain: def.bands || 1.8 + rng.float() * 1.6,
       uTilt: (rng.float() - 0.5) * 0.9,
       uRing: !planet.hotJupiter && rng.chance(ringChance) ? 1 : 0,
@@ -84,18 +91,24 @@ export function starLook(cls, massRoll = 0.5, id = '') {
 /** Marker/label color for a star on the chart. */
 export const starCss = (cls) => (STAR_COLORS[cls] || STAR_COLORS.G)[cls === 'BH' ? 1 : 0];
 
+// Sizes follow the real radii, softened so a system still fits on screen:
+// a gas giant is about 3 times Earth's width instead of 11, and a sun-like
+// star about 3.5 times Earth's. Remnants get a fixed small size, since their
+// glow is what you actually see.
+const COMPACT = {
+  WD: 0.5, NS: 0.4, MAG: 0.4, BH: 0.95, SNR: 0.75,
+};
+
 /** Star radius in system units. */
 export function starRadius(star) {
-  const base = {
-    O: 3.6, B: 3.1, A: 2.7, F: 2.5, G: 2.3, K: 2.1, M: 1.6, RG: 5, BG: 4.6, BIN: 2, WD: 0.9, NS: 0.8, BH: 1.7, MAG: 0.8, SNR: 1.3, ROGUE: 2.6,
-  }[star.class] || 2.3;
-  return base * (0.88 + star.massRoll * 0.24);
+  if (star.class === 'ROGUE') return 1.2;
+  if (COMPACT[star.class]) return COMPACT[star.class];
+  const r = star.class === 'BIN' ? 0.9 : starStats(star).radiusSolar;
+  return Math.max(0.75, Math.min(4.6, 1.45 * r ** 0.42));
 }
 
 /** Planet radius in system units. */
 export function planetRadius(planet) {
-  const base = {
-    'gas-giant': 1.7, 'ice-giant': 1.35, 'super-earth': 1.08, ocean: 0.95, 'earth-like': 0.92, rocky: 0.78, ice: 0.74, molten: 0.74, iron: 0.66, barren: 0.62, dwarf: 0.5,
-  }[planet.class] || 0.8;
-  return base * (0.85 + planet.sizeRoll * 0.35);
+  const r = planetStats(planet).radiusEarth;
+  return 0.42 * Math.max(0.1, r) ** 0.55;
 }

@@ -23,7 +23,7 @@ void main(){ vUv=aPos; vec2 px=uCenter+aPos*uSize; gl_Position=vec4(px.x/uView.x
 export const PLANET_FS = `${NOISE}
 varying vec2 vUv;
 uniform float uExtent,uPx,uTime,uSeed,uKind,uSea,uCloud,uAtm,uRing,uTilt,uReveal,uCity,uGrain;
-uniform vec3 uA,uB,uC,uAtmCol,uLight;
+uniform vec3 uA,uB,uC,uAtmCol,uLight,uGlow;
 vec3 surf; float emit; vec3 emitCol; float gloss;
 
 float craters(vec3 p,float f){
@@ -58,7 +58,7 @@ void surface(vec3 s,float h){
     float ice=smoothstep(.78,.86,lat+.16*(noise(s*6.+uSeed)-.5));
     surf=mix(surf,vec3(.92,.96,1.),ice); gloss*=1.-ice;
     if(uCity>.5&&uCity<1.5){ float g=noise(s*34.+uSeed)*noise(s*13.); emit=land*smoothstep(.3,.62,g)*(1.-ice); emitCol=vec3(1.,.76,.38); }
-    if(uCity>1.5){ float v=1.-abs(2.*fbm3(s*4.5+uSeed)-1.); emit=smoothstep(.9,1.,v)*(.6+.4*sin(uTime*.8-h*22.)); emitCol=vec3(.35,1.,.75); }
+    if(uCity>1.5){ float v=1.-abs(2.*fbm3(s*4.5+uSeed)-1.); emit=smoothstep(.9,1.,v)*(.6+.4*sin(uTime*.8-h*22.)); emitCol=uGlow; }
   } else if(uKind<3.5){                           // banded giant
     float warp=fbm3(vec3(s.x*2.2,s.y*5.,s.z*2.2)+uSeed+vec3(uTime*.006,0.,0.));
     float y=s.y*uGrain+warp*1.35;
@@ -68,6 +68,9 @@ void surface(vec3 s,float h){
     vec3 sp=normalize(vec3(cos(uSeed),-.32,sin(uSeed)));
     float st=length((s-sp)*vec3(1.,2.1,1.));
     surf=mix(surf,mix(uC,uB,.5+.5*sin(st*34.-uTime*.3)),smoothstep(.34,.2,st)*.85);
+    // storms flash on the night side
+    float bolt=step(.93,noise(vec3(floor(uTime*2.3)+uSeed,s.x*3.,s.z*3.)))*smoothstep(.62,.8,noise(s*24.+floor(uTime*2.3)));
+    emit=bolt*(.5+.5*sin(uTime*40.)); emitCol=vec3(.75,.82,1.);
   } else {                                        // ice
     float r=1.-abs(2.*fbm(s*3.4+uSeed)-1.);
     surf=mix(uB,uA,smoothstep(.25,.7,h)); surf=mix(surf,uC,smoothstep(.88,1.,r)*.75); gloss=.45;
@@ -100,8 +103,13 @@ void main(){
       float cl=smoothstep(1.02-uCloud,1.3-uCloud,fbm(q*vec3(2.3,3.6,2.3)+uSeed*3.+fbm3(q*2.)*1.4)+.28);
       c=mix(c,vec3(1.)*(smoothstep(-.12,.75,geo)*.86+.015),cl*.88); emit*=1.-cl*.7;
     }
-    float night=uCity>1.5?1.:(uCity>.5?smoothstep(.12,-.12,geo):1.);
+    float night=uCity>1.5?1.:(uCity>.5||(uKind>2.5&&uKind<3.5)?smoothstep(.12,-.12,geo):1.);
     c+=emitCol*emit*night*1.25;
+    if(uAtm>.6&&uKind>1.5&&uKind<2.5){            // aurora rings round the poles, seen on the dark side
+      float band=smoothstep(.09,0.,abs(abs(s.y)-.88));
+      float curtain=.4+.6*fbm3(vec3(atan(s.z,s.x)*3.,s.y*6.,uTime*.25+uSeed));
+      c+=mix(vec3(.25,1.,.55),vec3(.7,.35,1.),smoothstep(.85,.95,abs(s.y)))*band*curtain*smoothstep(.2,-.25,geo)*.85;
+    }
     float fres=pow(1.-n.z,2.6);
     c+=uAtmCol*uAtm*fres*smoothstep(-.3,.5,geo)*.7;
     c*=mix(1.,.72,pow(1.-n.z,1.5)*(1.-uAtm));

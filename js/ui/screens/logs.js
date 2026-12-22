@@ -8,6 +8,11 @@ import {
 } from '../../data/constants.js';
 import { generateCladeName } from '../../procgen/names.js';
 import { getSystem } from '../../procgen/galaxy.js';
+import { familyOf } from '../../procgen/origins.js';
+import { runRecords, catalogue } from '../../systems/records.js';
+import { planetScatter, starBars, resourceLines } from '../charts.js';
+import { choices } from '../components/kit.js';
+import { LIFE_FAMILIES } from '../../data/constants.js';
 
 export function codexItems(track) {
   if (track === 'stellar') return STAR_CLASSES.map((c) => ({ key: c.key, name: c.short, image: () => starThumb(c.key) }));
@@ -39,9 +44,13 @@ function lineage(gs) {
   const all = Object.values(gs.save.lifeDiscoveries);
   if (!all.length) return para('Sample life to start the family tree. Species found close together often share a branch.', 'dim');
   const clades = new Map();
-  for (const d of all) clades.set(d.genesisMarkerId, [...(clades.get(d.genesisMarkerId) || []), d]);
-  return [...clades].map(([id, members]) => el('section', { className: 'clade' }, [
-    el('h2', { text: generateCladeName(gs.baseSeedInt, id) }),
+  for (const d of all) {
+    const key = `${familyOf(d.biochemistry)}|${d.genesisMarkerId}`;
+    clades.set(key, [...(clades.get(key) || []), d]);
+  }
+  return [...clades].map(([key, members]) => el('section', { className: 'clade' }, [
+    el('h2', { text: generateCladeName(gs.baseSeedInt, key.split('|')[1]) }),
+    para(LIFE_FAMILIES.find((f) => f.key === key.split('|')[0]).label, 'dim'),
     el('div', { className: 'clade-row' }, members.map((m) => el('figure', {}, [
       el('img', { src: lifeThumb(m), alt: '' }),
       el('figcaption', {}, [el('b', { text: m.speciesName }), el('span', { className: 'dim', text: `${m.stageLabel}, ${getSystem(gs.baseSeedInt, m.systemId)?.name || ''}` })]),
@@ -49,8 +58,44 @@ function lineage(gs) {
   ]));
 }
 
+function recordList(entries, onPick) {
+  if (!entries.length) return para('Scan a few systems and the records fill in.', 'dim');
+  return el('ul', { className: 'records' }, entries.map((r) => {
+    const body = [el('span', { className: 'dim', text: r.label }), el('b', { text: r.text }), r.where ? el('span', { className: 'where', text: r.where }) : null];
+    return el('li', {}, [onPick && r.systemId ? el('button', { type: 'button', onClick: () => onPick(r) }, body) : el('div', {}, body)]);
+  }));
+}
+
+function records(gs) {
+  const wrap = el('div', { className: 'tab-body' });
+  const draw = (which) => {
+    if (which === 'all') {
+      gs.updateLifetime();
+      const all = Object.entries(gs.global.records || {}).map(([key, r]) => ({ key, ...r, where: [r.where, r.galaxy].filter(Boolean).join(', ') }));
+      wrap.replaceChildren(choicesEl, para('Your best across every expedition.', 'dim'), recordList(all));
+      return;
+    }
+    const { stars, planets } = catalogue(gs.save, gs.baseSeedInt);
+    wrap.replaceChildren(...[
+      choicesEl,
+      para('Tap one to fly there.', 'dim'),
+      recordList(runRecords(gs.save, gs.baseSeedInt), (r) => gs.flyTo(r.systemId, r.planetId)),
+      planets.length > 1 ? planetScatter(planets) : null,
+      stars.length > 1 ? starBars(stars) : null,
+      gs.save.track.length > 2 ? resourceLines(gs.save.track) : null,
+    ].filter(Boolean));
+  };
+  const choicesEl = choices([{ key: 'run', label: 'This expedition' }, { key: 'all', label: 'All expeditions' }], 'run', draw);
+  draw('run');
+  return wrap;
+}
+
 export function codex(gs, stage, root) {
-  root.replaceChildren(page('Codex', () => gs.back(), tabs([['stellar', 'Stars'], ['planetary', 'Planets'], ['biological', 'Life'], ['lineage', 'Lineage']], (k) => (k === 'lineage' ? lineage(gs) : grid(gs.save, k))), { wide: true }));
+  root.replaceChildren(page('Codex', () => gs.back(), tabs([['stellar', 'Stars'], ['planetary', 'Planets'], ['biological', 'Life'], ['lineage', 'Lineage'], ['records', 'Records']], (k) => {
+    if (k === 'lineage') return lineage(gs);
+    if (k === 'records') return records(gs);
+    return grid(gs.save, k);
+  }), { wide: true }));
 }
 
 export const journalList = (save) => {
@@ -77,10 +122,12 @@ export function achievements(gs, stage, root) {
 }
 
 const HELP = [
-  ['Your goal', 'All life in this galaxy came from one world: the Origin. Every species you sample adds a bearing to your chart. Three bearings pin it down.'],
+  ['Your goal', 'Carbon life, DNA and RNA alike, came from one world: the Origin. Every carbon species you sample draws a bearing on your chart, and three bearings pin it down.'],
+  ['Other kinds of life', 'Silicon, mirror and polymer life each began somewhere else. Their bearings have their own colours, and two are enough. Finding all four Origins completes the chart.'],
+  ['The galaxy', 'Stars crowd the core and the spiral arms, and thin out between them. Zoom all the way out to see the whole spiral. The buttons in the corner zoom, bring you back to your ship, or show the whole galaxy.'],
   ['Getting around', 'Drag to move the chart. Scroll or pinch to zoom, all the way from the galaxy down into the system you are in. Tap a star to plan a jump.'],
-  ['Survey, then scan', 'A survey charts the stars around you. A scan reads the system you are in. Tune your wave to the signal: a good match shows life and wormholes, a clean one also enriches deposits.'],
-  ['Drilling', 'Each pass brings up more and is likelier to collapse the shaft. The haul is only yours once you bring it up, and each planet gets one session.'],
+  ['Survey, then scan', 'A survey charts the stars around you. A scan reads the system you are in: drag the point on the pad until the static clears. A good match shows life and wormholes. A clean one also enriches deposits, gives hydrogen back and sharpens the bearings you take there. Auto-tune costs extra charge and never does better than good.'],
+  ['Drilling', 'Each pass brings up more and is likelier to collapse the shaft. The haul is only yours once you bring it up, and each planet gets one session. Planets whose deposits your hold has no room for are dimmed.'],
   ['Staying alive', 'Jumps use fuel, oxygen and food. Modules refill the tanks from your hold: ore becomes fuel, ice becomes oxygen, water becomes food and some oxygen, and fuel becomes charge. They rest when a tank is full.'],
   ['When you run low', 'Drift for a cycle to let modules work. If no jump is in reach you can call for fuel, three times. If oxygen or food hits zero you have five cycles to fix it.'],
   ['Upgrades', 'New ones are offered as you visit new systems. They cost hydrogen, from ice, gas giants and encounters.'],

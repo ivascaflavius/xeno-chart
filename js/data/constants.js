@@ -307,6 +307,27 @@ export const HAZARD_TYPES = [
   { key: 'asteroid-field', label: 'Asteroid Field' },
 ];
 // --- The Origin quest ---
+// Each family of life has its own Origin. Carbon is the main quest; the rest
+// are rarer and need fewer bearings.
+export const LIFE_FAMILIES = [
+  {
+    key: 'carbon', label: 'Carbon life', short: 'Carbon', chems: ['carbon-dna', 'carbon-rna'], color: '#6ff0c0', needed: 3, first: 'Vita prima', world: 'earth-like', chem: 'carbon-rna',
+  },
+  {
+    key: 'silicon', label: 'Silicon life', short: 'Silicon', chems: ['silicon'], color: '#8fc4ff', needed: 2, first: 'Silex primus', world: 'molten', chem: 'silicon',
+  },
+  {
+    key: 'mirror', label: 'Mirror life', short: 'Mirror', chems: ['mirror-chirality'], color: '#ff8ce4', needed: 2, first: 'Speculum primum', world: 'ocean', chem: 'mirror-chirality',
+  },
+  {
+    key: 'polymer', label: 'Polymer life', short: 'Polymer', chems: ['invented-polymer'], color: '#e8c35a', needed: 2, first: 'Textor primus', world: 'ice', chem: 'invented-polymer',
+  },
+];
+export const SIDE_ORIGIN_SCORE = 250;
+// Hand-tuned scans sharpen the bearings taken in that system.
+export const TUNED_SPREAD = { good: 0.8, clean: 0.55 };
+export const AUTO_TUNE_EXTRA_CHARGE = 4;
+export const CLEAN_SCAN_HYDROGEN = 3;
 export const ORIGIN_DISTANCE_CELLS = [15, 19];
 export const BEARINGS_TO_PINPOINT = 3;
 // Half-width of a sample's bearing cone in degrees, by life stage.
@@ -339,7 +360,16 @@ export const ASTEROID_FIELD_FUEL_MULTIPLIER = 1.4;
 // celebration rarity (§11a) when the achievement unlocks.
 export const ACHIEVEMENTS = [
   {
-    key: 'origin-found', label: 'Where It Began', description: 'Find the Origin.', tier: 'landmark', iconName: 'lineage',
+    key: 'origin-found', label: 'Where It Began', description: 'Find the Origin of carbon life.', tier: 'landmark', iconName: 'lineage',
+  },
+  {
+    key: 'side-origin', label: 'Not Alone', description: 'Find the Origin of silicon, mirror or polymer life.', tier: 'rare', iconName: 'atom',
+  },
+  {
+    key: 'all-origins', label: 'Complete Chart', description: 'Find all four Origins in one galaxy.', tier: 'landmark', iconName: 'galaxy',
+  },
+  {
+    key: 'clean-streak', label: 'In Tune', description: 'Tune five clean signals in a row.', tier: 'notable', iconName: 'scan',
   },
   {
     key: 'clean-scan', label: 'Perfect Pitch', description: 'Tune a clean signal by hand.', tier: 'minor', iconName: 'scan',
