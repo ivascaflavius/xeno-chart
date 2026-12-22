@@ -300,8 +300,13 @@ export const ENCOUNTER_TYPES = [
 export const HOSTILE_MODULE_DISABLE_CYCLES = 4;
 
 export const SAVE_SLOT_COUNT = 3;
-export const SAVE_STORAGE_KEY_PREFIX = 'xeno-chart:save:slot';
-export const GLOBAL_STORAGE_KEY = 'xeno-chart:global';
+export const SAVE_STORAGE_KEY_PREFIX = 'xeno-voyage:save:slot';
+export const GLOBAL_STORAGE_KEY = 'xeno-voyage:global';
+// What these keys began with until December 2026, when the game was called
+// Xeno-Chart. saveManager.js moves anything it finds there. Keep it: someone
+// may come back to an old expedition years later.
+export const STORAGE_NAME = 'xeno-voyage:';
+export const OLD_STORAGE_NAME = 'xeno-chart:';
 
 // --- Wormholes (§3, §2, Phase 2) ---
 // Paired via a coarse bucket grid (see procgen/galaxy.js) rather than a
@@ -406,7 +411,7 @@ export const ACHIEVEMENTS = [
     key: 'commission', label: 'As Agreed', description: 'Complete a commission.', tier: 'notable', iconName: 'check',
   },
   {
-    key: 'deduced', label: 'Elementary', description: 'Reach the Origin before the chart marks it for you.', tier: 'rare', iconName: 'map',
+    key: 'deduced', label: 'Elementary', description: 'Reach the Origin before the map marks it for you.', tier: 'rare', iconName: 'map',
   },
   {
     key: 'star-work', label: 'Star Turn', description: 'Put a special star to use.', tier: 'minor', iconName: 'star',
@@ -421,7 +426,7 @@ export const ACHIEVEMENTS = [
     key: 'side-origin', label: 'Not Alone', description: 'Find the Origin of silicon, mirror or polymer life.', tier: 'rare', iconName: 'atom',
   },
   {
-    key: 'all-origins', label: 'Complete Chart', description: 'Find all four Origins in one galaxy.', tier: 'landmark', iconName: 'galaxy',
+    key: 'all-origins', label: 'Complete Map', description: 'Find all four Origins in one galaxy.', tier: 'landmark', iconName: 'galaxy',
   },
   {
     key: 'clean-streak', label: 'In Tune', description: 'Tune five clean signals in a row.', tier: 'notable', iconName: 'scan',
@@ -436,7 +441,7 @@ export const ACHIEVEMENTS = [
     key: 'first-upgrade', label: 'Refit', description: 'Install a ship upgrade.', tier: 'minor', iconName: 'settings',
   },
   {
-    key: 'daily-run', label: 'Same Sky', description: 'Finish a daily chart.', tier: 'notable', iconName: 'map',
+    key: 'daily-run', label: 'Same Sky', description: 'Finish a daily map.', tier: 'notable', iconName: 'map',
   },
   {
     key: 'first-pulsar', label: 'First Pulsar', description: 'Discover a neutron star.', tier: 'notable', iconName: 'pulsar',

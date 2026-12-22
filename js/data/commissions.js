@@ -16,6 +16,6 @@ export const COMMISSIONS = [
   { key: 'heavy-lift', label: 'Heavy lift', text: 'Bring up 45 units in one haul.', progress: (s) => [Math.floor(s.stats.biggestHaul), 45] },
   { key: 'short-cuts', label: 'Short cuts', text: 'Cross 2 wormholes.', progress: (s) => [s.stats.wormholeJumps, 2] },
   { key: 'stargazer', label: 'Stargazer', text: 'Scan 8 kinds of star.', progress: (s) => [kinds(s.codex.stellar), 8] },
-  { key: 'geographer', label: 'Geographer', text: 'Put 60 stars on your chart.', progress: (s) => [kinds(s.discoveries), 60] },
+  { key: 'geographer', label: 'Geographer', text: 'Put 60 stars on your map.', progress: (s) => [kinds(s.discoveries), 60] },
   { key: 'first-words', label: 'First words', text: 'Meet a species that can answer.', progress: (s) => [Object.values(s.lifeDiscoveries).filter((d) => d.stage === 'intelligent').length, 1] },
 ];

@@ -2,21 +2,21 @@
 // `hint` is shown while an entry is still missing. `one` is roughly how many
 // systems hold one, counted over 19,000 generated systems.
 export const STAR_LORE = {
-  O: { one: 46, text: 'The hottest ordinary stars, blue and brilliant. They burn through their fuel in a few million years, which is hardly time for life to begin.', hint: 'Look for the brightest blue points on your chart. They are rare.' },
+  O: { one: 46, text: 'The hottest ordinary stars, blue and brilliant. They burn through their fuel in a few million years, which is hardly time for life to begin.', hint: 'Look for the brightest blue points on your map. They are rare.' },
   B: { one: 24, text: 'Blue-white and heavy, thousands of times brighter than the Sun. Rigel is one. They live fast and end as neutron stars or white dwarfs.', hint: 'Pale blue, a little dimmer than the O-types.' },
   A: { one: 12, text: 'White stars such as Sirius and Vega. They spin fast enough to bulge at the waist.', hint: 'Plain white points. Most surveys turn one up.' },
   F: { one: 8, text: 'A shade hotter than the Sun, with a wide temperate zone. Procyon is one of our neighbours.', hint: 'Cream-coloured and common.' },
   G: { one: 6, text: 'Stars like the Sun: steady for about ten billion years, which is long enough for something to look up and wonder.', hint: 'Yellow and common. You came from one.' },
   K: { one: 6, text: 'Orange, calm and long-lived. Many astronomers think they are better homes for life than the Sun.', hint: 'Orange and common.' },
   M: { one: 5, text: 'Small, cool and by far the most common stars there are. They can burn for trillions of years, though their flares can strip a close planet bare.', hint: 'The dim red ones. They are everywhere.' },
-  RG: { one: 40, text: 'A star like the Sun near the end of its life, swollen to a hundred times its width. The Sun will do this in about five billion years.', hint: 'Big and red on the chart. You can skim fuel from one.' },
+  RG: { one: 40, text: 'A star like the Sun near the end of its life, swollen to a hundred times its width. The Sun will do this in about five billion years.', hint: 'Big and red on the map. You can skim fuel from one.' },
   BG: { one: 59, text: 'A massive star that has left middle age, hot and enormous at once. It will not last long.', hint: 'Large and blue. One of them will fill your cells.' },
   BIN: { one: 31, text: 'Two stars bound together, circling a point between them. When they are close enough, one can pull gas off the other.', hint: 'Two points of light almost touching.' },
   WD: { one: 25, text: 'The bare core of a dead star, as heavy as the Sun and as small as Earth. A teaspoon of it would weigh tonnes.', hint: 'A tiny white point. Nothing is left to feed on, but the crust is worth a visit.' },
   NS: { one: 47, text: 'A city-sized ball of neutrons, sweeping beams of radio across space as it spins. Some keep time as well as an atomic clock.', hint: 'Watch for a ring that pulses. Its beat can sharpen your bearings.' },
   BH: { one: 99, text: 'A mass so dense that light cannot leave. What you see is the gas around it, heated until it glows, and starlight bent into a ring.', hint: 'An orange glow with a dark heart, most often near the core. Leaving one is cheap.' },
   MAG: { one: 94, text: 'A neutron star with the strongest magnetic field known. From halfway to the Moon it would wipe every bank card on Earth.', hint: 'Pink, with a pulsing ring. Hold on to your reactor.' },
-  SNR: { one: 107, text: 'The wreck of a star that exploded. Most of the iron in your blood was made in one of these.', hint: 'A violet cloud, and the rarest star on the chart. Bring an empty hold.' },
+  SNR: { one: 107, text: 'The wreck of a star that exploded. Most of the iron in your blood was made in one of these.', hint: 'A violet cloud, and the rarest star on the map. Bring an empty hold.' },
   ROGUE: { one: 51, text: 'A planet with no star, thrown out of the system that made it. There may be more of these than there are stars.', hint: 'Barely visible, grey, alone. Surveys do find them.' },
 };
 

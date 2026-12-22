@@ -1,12 +1,21 @@
-# Xeno-Chart — build spec for Claude Code
+# Xeno-Voyage — build spec for Claude Code
 
-You are building **Xeno-Chart**, a single-player, browser-based space exploration
+You are building **Xeno-Voyage**, a single-player, browser-based space exploration
 game. It is a self-contained HTML5/CSS3/ES6+ web app — vanilla JS, no build step,
 no backend, deployable as a static site (GitHub Pages). It must work correctly on
 both desktop (mouse) and mobile (touch) from the first build.
 
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
+
+**Name.** The game was called Xeno-Chart until December 2026. Saves
+from then are moved to the new storage keys the first time they are read
+(`read()` in `js/save/saveManager.js`). Always go through its `read`, `write` and
+`remove`, never `localStorage` directly.
+
+**Wording.** The view of the galaxy is "the map" everywhere a player can read it
+("Daily map", "Back to map"). "Chart" stays as a verb ("a survey charts the
+stars") and in story text. Code and the rest of this spec still say chart.
 
 ## 00000. Fifth pass (December 2026) — read this first
 
@@ -541,7 +550,7 @@ responsive-webapp conventions in §8). Use real `<button>` elements throughout.
 Static screen, reachable from the main menu. Keep it short and plain — a couple
 of sentences plus a link, not a scrolling wall of text:
 
-- A short line noting that Xeno-Chart is an original concept, designed and
+- A short line noting that Xeno-Voyage is an original concept, designed and
   refined through, and built with the assistance of, Claude Code (Anthropic).
 - A link to the author's GitHub profile: `https://github.com/ivascaflavius`
   (open in a new tab; use a real `<a href>` per the linking conventions in the

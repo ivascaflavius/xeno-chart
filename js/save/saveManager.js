@@ -1,12 +1,57 @@
-import { SAVE_STORAGE_KEY_PREFIX, SAVE_SLOT_COUNT, GLOBAL_STORAGE_KEY } from '../data/constants.js';
+import {
+  SAVE_STORAGE_KEY_PREFIX, SAVE_SLOT_COUNT, GLOBAL_STORAGE_KEY, STORAGE_NAME, OLD_STORAGE_NAME,
+} from '../data/constants.js';
 import { createEmptyGlobal, validateSave, validateGlobal } from '../data/schema.js';
 
 function keyForSlot(slot) {
   return `${SAVE_STORAGE_KEY_PREFIX}${slot}`;
 }
 
+// --- Storage, and the move from the game's old name ---
+
+const oldName = (key) => key.replace(STORAGE_NAME, OLD_STORAGE_NAME);
+
+/**
+ * Reads a key. If only the old name has it, it is moved over first: copied,
+ * read back, and removed from the old name only once the copy matches. If there
+ * is no room for a second copy the old one is used as it is, so nothing is lost
+ * and the next save finishes the move.
+ */
+function read(key) {
+  const now = localStorage.getItem(key);
+  if (now !== null) return now;
+  const before = localStorage.getItem(oldName(key));
+  if (before === null) return null;
+  try {
+    localStorage.setItem(key, before);
+    if (localStorage.getItem(key) === before) localStorage.removeItem(oldName(key));
+  } catch { /* storage full: still readable where it is */ }
+  return before;
+}
+
+/** Both names go, or a deleted expedition would come back from the old one. */
+function remove(key) {
+  localStorage.removeItem(key);
+  localStorage.removeItem(oldName(key));
+}
+
+/** Throws when there is no room, and then leaves what was stored alone. */
+function write(key, text) {
+  try {
+    localStorage.setItem(key, text);
+  } catch (err) {
+    // Not moved yet, and no room for both: give up the old copy, or put it back.
+    const before = localStorage.getItem(oldName(key));
+    if (before === null) throw err;
+    localStorage.removeItem(oldName(key));
+    try { localStorage.setItem(key, text); } catch (again) { localStorage.setItem(oldName(key), before); throw again; }
+    return;
+  }
+  localStorage.removeItem(oldName(key));
+}
+
 export function loadSave(slot) {
-  const raw = localStorage.getItem(keyForSlot(slot));
+  const raw = read(keyForSlot(slot));
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
@@ -28,7 +73,7 @@ export function loadAllSaves() {
 export function writeSave(slot, save) {
   save.lastPlayedAt = Date.now();
   try {
-    localStorage.setItem(keyForSlot(slot), JSON.stringify(save));
+    write(keyForSlot(slot), JSON.stringify(save));
     return true;
   } catch {
     return false; // storage full or blocked — play on, the run just isn't saved
@@ -36,11 +81,11 @@ export function writeSave(slot, save) {
 }
 
 export function deleteSave(slot) {
-  localStorage.removeItem(keyForSlot(slot));
+  remove(keyForSlot(slot));
 }
 
 export function loadGlobal() {
-  const raw = localStorage.getItem(GLOBAL_STORAGE_KEY);
+  const raw = read(GLOBAL_STORAGE_KEY);
   if (!raw) return createEmptyGlobal();
   try {
     const parsed = JSON.parse(raw);
@@ -69,7 +114,7 @@ function normalizeGlobal(global) {
 
 export function writeGlobal(global) {
   try {
-    localStorage.setItem(GLOBAL_STORAGE_KEY, JSON.stringify(global));
+    write(GLOBAL_STORAGE_KEY, JSON.stringify(global));
   } catch {
     // storage full or blocked
   }
@@ -78,16 +123,16 @@ export function writeGlobal(global) {
 /** Clears every save slot (and each one's own codex progress) plus global achievement progress (§14). */
 export function resetAllData() {
   for (let slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
-    localStorage.removeItem(keyForSlot(slot));
+    remove(keyForSlot(slot));
   }
-  localStorage.removeItem(GLOBAL_STORAGE_KEY);
+  remove(GLOBAL_STORAGE_KEY);
 }
 
 export function exportSaveToFile(save) {
   const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const safeName = (save.galaxyName || 'xeno-chart-save').replace(/[^a-z0-9-]+/gi, '_');
+  const safeName = (save.galaxyName || 'xeno-voyage-save').replace(/[^a-z0-9-]+/gi, '_');
   a.href = url;
   a.download = `${safeName}.json`;
   document.body.appendChild(a);

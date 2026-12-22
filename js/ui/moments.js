@@ -38,9 +38,9 @@ export function showSpecimen(result, onClose) {
   let quest = null;
   if (result.deduce && carbon && result.gainedBearing) {
     const where = result.age?.key === 'ancient' ? `The genome is ancient: home is within ${result.age.far} light-years of here.` : `The genome is young: home is at least ${result.age.near} light-years from here.`;
-    const left = result.pinpointed ? 'Only one star fits. The Origin is on your chart.' : result.wasLeft ? `${result.left} of ${result.wasLeft} stars still fit.` : `${result.left} stars could be the Origin.`;
+    const left = result.pinpointed ? 'Only one star fits. The Origin is on your map.' : result.wasLeft ? `${result.left} of ${result.wasLeft} stars still fit.` : `${result.left} stars could be the Origin.`;
     quest = `${where} ${left}`;
-  } else if (result.pinpointed) quest = `${result.needed === 3 ? 'Three' : 'Two'} bearings cross at one star. ${carbon ? 'The Origin' : `The origin of ${FAMILY_NAME[result.family]} life`} is on your chart.`;
+  } else if (result.pinpointed) quest = `${result.needed === 3 ? 'Three' : 'Two'} bearings cross at one star. ${carbon ? 'The Origin' : `The origin of ${FAMILY_NAME[result.family]} life`} is on your map.`;
   else if (result.gainedBearing) quest = `Its genome points home. Bearing ${result.bearings} of ${result.needed} toward ${target}.`;
   if (!carbon && !result.origin && result.bearings === 1 && result.gainedBearing) quest += ' It did not come from the carbon Origin: this is a separate hunt.';
   dialog((close) => [
@@ -84,7 +84,7 @@ export function stillOut(gs) {
   const marks = gs.stillOutThere();
   return el('ul', { className: 'still-out' }, marks.map((q) => {
     const f = LIFE_FAMILIES.find((x) => x.key === q.family);
-    const known = q.pinpointed ? 'On your chart' : q.deduce && q.bearings ? `${q.left} star${q.left === 1 ? '' : 's'} left` : `${q.bearings} of ${q.needed} bearings`;
+    const known = q.pinpointed ? 'On your map' : q.deduce && q.bearings ? `${q.left} star${q.left === 1 ? '' : 's'} left` : `${q.bearings} of ${q.needed} bearings`;
     return el('li', { style: `--fam:${f.color}` }, [el('i'), el('span', {}, [el('b', { text: f.label }), el('span', { className: 'dim', text: `Began ${WHEREABOUTS[f.key]}` })]), el('span', { className: 'num', text: known })]);
   }));
 }
@@ -121,7 +121,7 @@ export function showOrigin(gs, result, onDone) {
         save.rules >= 4 ? para('Old roads lead from this star to within a few jumps of each. You will find them on the system card.', 'fine') : null,
         el('div', { className: 'actions' }, [
           button('Keep exploring', stay, { kind: save.originFound ? '' : 'primary' }),
-          save.originFound ? button('Send the chart home', () => { close(); gs.finishRun(); }, { kind: 'primary' }) : null,
+          save.originFound ? button('Send the map home', () => { close(); gs.finishRun(); }, { kind: 'primary' }) : null,
         ].filter(Boolean)),
         save.originFound ? button('Save picture', () => sharePicture(save, homeOf(gs)), { kind: 'quiet', iconName: 'exportIcon' }) : null,
       ].filter(Boolean)),
@@ -161,7 +161,7 @@ export function showEvent(gs, onDone) {
         para(r.text, 'event-text'),
         ...[
           Object.keys(r.changes).length ? amounts(r.changes) : null,
-          r.charted ? para(`${r.charted} new system${r.charted === 1 ? '' : 's'} on your chart.`, 'good') : null,
+          r.charted ? para(`${r.charted} new system${r.charted === 1 ? '' : 's'} on your map.`, 'good') : null,
           r.jam ? para(`${r.jam} offline for a few cycles.`, 'bad') : null,
         ].filter(Boolean),
         el('div', { className: 'actions' }, [button('Continue', finish, { kind: 'primary' })]),

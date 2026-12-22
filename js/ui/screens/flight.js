@@ -123,7 +123,7 @@ function questStrip(gs, stage) {
   if (q.deduce) label = q.bearings ? `${plural(q.left, 'star')} could be the Origin` : 'Find life to take a bearing';
   if (q.pinpointed) {
     const d = distanceLy(gs.currentSystem().pos, getSystem(gs.baseSeedInt, gs.originId()).pos);
-    label = d < 0.5 ? 'You are at the Origin' : `Origin on your chart, ${d.toFixed(0)} ly away`;
+    label = d < 0.5 ? 'You are at the Origin' : `Origin on your map, ${d.toFixed(0)} ly away`;
   }
   const found = originsFound(gs.save).length;
   // phones get the number and one word
@@ -139,7 +139,7 @@ function questStrip(gs, stage) {
     onClick: () => dialog((close) => (found ? [
       el('div', { className: 'title-row' }, [el('h2', { text: found === 4 ? 'All four, found' : QUESTION }), helpButton('others')]),
       ...FRAGMENTS.slice(0, found).map((t) => para(t)),
-      found < 4 ? el('h3', { text: 'Still out there' }) : para('Four beginnings, one hand. Send the chart home from the menu whenever you are ready.', 'good'),
+      found < 4 ? el('h3', { text: 'Still out there' }) : para('Four beginnings, one hand. Send the map home from the menu whenever you are ready.', 'good'),
       found < 4 ? stillOut(gs) : null,
       q.found ? null : para(q.deduce ? `The carbon Origin, the one that wins the run, circles a living star with exactly three planets, within ${ORIGIN_MAX_FROM_START_LY} light-years of where you set out.` : 'The carbon Origin is the one that wins the run.', 'dim'),
       found < 4 && gs.save.rules >= 4 ? para('The old roads start at every Origin you have found.', 'fine') : null,
@@ -150,14 +150,14 @@ function questStrip(gs, stage) {
       ].filter(Boolean)),
     ] : [
       el('div', { className: 'title-row' }, [el('h2', { text: 'Find the Origin' }), helpButton('goal')]),
-      para('Every carbon-based species here, DNA or RNA, descends from one world. Find it to complete your chart.'),
+      para('Every carbon-based species here, DNA or RNA, descends from one world. Find it to complete your map.'),
       ...(q.deduce ? [
-        para('Each sample draws a wedge that always contains it. Diamonds on the chart are the stars that still fit. Survey them, scan them, and take more samples until one is left.'),
+        para('Each sample draws a wedge that always contains it. Diamonds on the map are the stars that still fit. Survey them, scan them, and take more samples until one is left.'),
         el('ul', { className: 'help-facts' }, [
           el('li', { text: 'It circles a living star.' }), el('li', { text: 'It has exactly three planets.' }), el('li', { text: `It is within ${ORIGIN_MAX_FROM_START_LY} light-years of where you set out.` }),
         ]),
-      ] : [para('Sample life to draw a bearing: a wedge on your chart that always contains the Origin of that kind of life. Advanced life, RNA life and hand-tuned scans give narrower wedges. Three of them mark it.')]),
-      el('dl', { className: 'facts' }, all.map((f) => fact(LIFE_NAMES[f.family], f.found ? 'Found' : f.pinpointed ? 'On your chart' : f.deduce ? (f.bearings ? `${plural(f.bearings, 'bearing')}, ${plural(f.left, 'star')} left` : 'No bearings yet') : `${f.count} of ${f.needed} bearings`))),
+      ] : [para('Sample life to draw a bearing: a wedge on your map that always contains the Origin of that kind of life. Advanced life, RNA life and hand-tuned scans give narrower wedges. Three of them mark it.')]),
+      el('dl', { className: 'facts' }, all.map((f) => fact(LIFE_NAMES[f.family], f.found ? 'Found' : f.pinpointed ? 'On your map' : f.deduce ? (f.bearings ? `${plural(f.bearings, 'bearing')}, ${plural(f.left, 'star')} left` : 'No bearings yet') : `${f.count} of ${f.needed} bearings`))),
       para('Silicon, mirror and polymer life each began somewhere else. Two bearings mark the spot, and each is worth a big bonus.', 'fine'),
       commissionFact(gs.save),
       el('div', { className: 'actions' }, [
@@ -365,7 +365,7 @@ export function render(gs, stage, root) {
     playStinger('notable');
     if (r.range) {
       const got = Object.entries(r.changes).map(([k, v]) => `+${Math.round(v)} ${k}`).join(', ');
-      const say = () => toast({ tier: 'notable', title: r.ids.length ? `${plural(r.ids.length, 'new star')} on your chart` : 'Cells topped up', body: got || 'Clear sky in every direction', iconName: 'scan' });
+      const say = () => toast({ tier: 'notable', title: r.ids.length ? `${plural(r.ids.length, 'new star')} on your map` : 'Cells topped up', body: got || 'Clear sky in every direction', iconName: 'scan' });
       if (!r.ids.length) { say(); again(); return; }
       playScanCue();
       gs.focus('galaxy');
@@ -373,7 +373,7 @@ export function render(gs, stage, root) {
       during((done) => stage.survey(r.ids, r.range, done), say);
       return;
     }
-    toast({ tier: 'notable', title: r.fix ? 'Bearings sharpened' : 'Worth the detour', body: r.fix ? 'Every wedge on your chart just got narrower' : Object.entries(r.changes).map(([k, v]) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))} ${k}`).join(', '), iconName: 'star' });
+    toast({ tier: 'notable', title: r.fix ? 'Bearings sharpened' : 'Worth the detour', body: r.fix ? 'Every wedge on your map just got narrower' : Object.entries(r.changes).map(([k, v]) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))} ${k}`).join(', '), iconName: 'star' });
     again();
   }
 
@@ -523,9 +523,9 @@ export function render(gs, stage, root) {
     const plan = needScan ? null : gs.planFill();
     const starved = needScan && !canScan;
     // On a phone the arrow beside the name already goes back, so the planets get the room.
-    const toChart = lit(button('Back to chart', () => gs.focus('galaxy'), { kind: `primary${sys.planets.length ? ' desk-only' : ''}`, iconName: 'map' }), 'chart');
+    const toChart = lit(button('Back to map', () => gs.focus('galaxy'), { kind: `primary${sys.planets.length ? ' desk-only' : ''}`, iconName: 'map' }), 'chart');
     return [
-      head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}`, ['Back to chart', () => gs.focus('galaxy'), 'chart']),
+      head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}`, ['Back to map', () => gs.focus('galaxy'), 'chart']),
       alertNode(),
       statLine(facts),
       sys.hazard && !shrugsOff(save) ? para(HAZARD_TEXT[sys.hazard.type].replace('jumping here costs', 'jumps to this system cost'), 'warn') : null,

@@ -8,17 +8,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#060a1a">
   <meta name="description" content="Chart a living galaxy, follow its genes, and find the world where it all began.">
-  <title>Xeno-Chart: the search for the first life</title>
+  <title>Xeno-Voyage: the search for the first life</title>
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Xeno-Chart">
+  <meta property="og:title" content="Xeno-Voyage">
   <meta property="og:description" content="Every living thing in this galaxy came from one world. Follow the genes, and find it before your air runs out.">
-  <meta property="og:url" content="https://ivascaflavius.github.io/xeno-chart/">
-  <meta property="og:image" content="https://ivascaflavius.github.io/xeno-chart/assets/share.png">
+  <meta property="og:url" content="https://ivascaflavius.github.io/xeno-voyage/">
+  <meta property="og:image" content="https://ivascaflavius.github.io/xeno-voyage/assets/share.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Xeno-Chart">
+  <meta name="apple-mobile-web-app-title" content="Xeno-Voyage">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
@@ -110,7 +110,7 @@
 </head>
 <body>
   <canvas id="sky" aria-hidden="true"></canvas>
-  <canvas id="chart" aria-label="Star chart"></canvas>
+  <canvas id="chart" aria-label="Star map"></canvas>
   <main id="ui"></main>
   <div id="boot" role="status">
     <svg viewBox="0 0 120 120" aria-hidden="true" fill="none">
@@ -120,7 +120,7 @@
       <g class="turn"><circle cx="94" cy="60" r="4.5" fill="#8fc4ff"/></g>
       <g class="turn slow"><circle cx="60" cy="6" r="6" fill="#6ff0c0"/></g>
     </svg>
-    <b>Xeno-Chart</b>
+    <b>Xeno-Voyage</b>
     <span class="bar"><i></i></span>
     <p>Lighting the stars</p>
     <button type="button" hidden onclick="location.reload()">Reload</button>
@@ -136,7 +136,7 @@
     };
     window.bootTimer = setTimeout(function () { window.bootStuck('This is taking longer than usual.'); }, 20000);
   </script>
-  <noscript><style>#boot { display: none; }</style>Xeno-Chart needs JavaScript to run.</noscript>
+  <noscript><style>#boot { display: none; }</style>Xeno-Voyage needs JavaScript to run.</noscript>
   <script type="module" src="./js/main.js" onerror="bootStuck('The game could not be loaded.')"></script>
 </body>
 </html>

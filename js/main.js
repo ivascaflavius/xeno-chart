@@ -37,7 +37,7 @@ const OVERLAYS = new Set(['SETTINGS', 'HELP', 'CREDITS', 'ACHIEVEMENTS']);
 const OVER_FLIGHT = new Set(['PAUSED', 'SHIP', 'CODEX', 'JOURNAL', 'GAME_OVER', 'FLIGHT']);
 
 function showFatalError(err) {
-  console.error('Xeno-Chart fatal error:', err);
+  console.error('Xeno-Voyage fatal error:', err);
   const ui = document.getElementById('ui');
   document.getElementById('boot')?.remove();
   document.querySelectorAll('.veil').forEach((v) => v.remove()); // or the Reload button sits under a dialog

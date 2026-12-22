@@ -151,12 +151,12 @@ const art = (draw) => () => liveCanvas('help-art', draw);
 export const TOPICS = [
   {
     key: 'goal', title: 'Your goal', art: art(wedges),
-    text: ['Carbon life here, DNA and RNA alike, came from one world: the Origin. Each species you sample draws a wedge on your chart, and the Origin is always inside it.', 'In Expedition mode nobody marks it for you. Diamonds show the stars that still fit. In Relaxed mode the chart marks it after three bearings.'],
+    text: ['Carbon life here, DNA and RNA alike, came from one world: the Origin. Each species you sample draws a wedge on your map, and the Origin is always inside it.', 'In Expedition mode nobody marks it for you. Diamonds show the stars that still fit. In Relaxed mode the map marks it after three bearings.'],
     facts: ['It circles a living star, not a dead one.', 'It has exactly three planets.', 'It lies within 126 light-years of where you set out.', 'An ancient genome means home is within 45 light-years. A young one means it is further than that.'],
   },
   {
     key: 'around', title: 'Getting around', art: art(zooming),
-    text: ['It is all one view. Scroll or pinch to go from the whole galaxy down to a single planet, and drag to move the chart.', 'Tap a star to plan a jump, or a planet to visit it.'],
+    text: ['It is all one view. Scroll or pinch to go from the whole galaxy down to a single planet, and drag to move the map.', 'Tap a star to plan a jump, or a planet to visit it.'],
   },
   {
     key: 'scan', title: 'Survey, then scan', art: art(tuning),
@@ -188,7 +188,7 @@ export const TOPICS = [
   },
   {
     key: 'others', title: 'Other kinds of life',
-    text: ['Silicon, mirror and polymer life each began somewhere else. Their wedges have their own colours, and two are enough for the chart to mark the spot. ', 'Finding the carbon Origin wins the run, and nothing after that can undo it. Every Origin you find also gives the ship a lasting gift, points toward the others, and opens old roads that come out a few jumps short of them.', 'Together they answer a question the first one raises.'],
+    text: ['Silicon, mirror and polymer life each began somewhere else. Their wedges have their own colours, and two are enough for the map to mark the spot. ', 'Finding the carbon Origin wins the run, and nothing after that can undo it. Every Origin you find also gives the ship a lasting gift, points toward the others, and opens old roads that come out a few jumps short of them.', 'Together they answer a question the first one raises.'],
   },
   {
     key: 'refits', title: 'Upgrades and commissions',

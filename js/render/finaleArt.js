@@ -189,7 +189,7 @@ export async function pictureOf(save, home = '') {
   g.textAlign = 'left';
   g.fillStyle = '#e3b35b';
   g.font = '400 30px Forum, Georgia, serif';
-  g.fillText('Xeno-Chart', 64, 92);
+  g.fillText('Xeno-Voyage', 64, 92);
   g.fillStyle = '#f0e9d6';
   let size = 72;
   do { g.font = `400 ${size}px Forum, Georgia, serif`; size -= 4; } while (g.measureText(save.galaxyName).width > 470 && size > 30);
@@ -210,7 +210,7 @@ export async function pictureOf(save, home = '') {
 /** Offers the picture to the share sheet where there is one, otherwise downloads it. */
 export async function sharePicture(save, home = '') {
   const blob = await pictureOf(save, home);
-  const name = `xeno-chart-${save.galaxyName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
+  const name = `xeno-voyage-${save.galaxyName.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
   const file = new File([blob], name, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] }) && window.matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ files: [file] }); } catch { /* closed the sheet */ }

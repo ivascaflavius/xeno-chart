@@ -151,7 +151,7 @@ export function createRenderer(canvas) {
         Object.values(programs).forEach((p) => finish(gl, p));
         ready = !gl.isContextLost();
       } catch (err) {
-        console.warn('Xeno-Chart: drawing without WebGL.', err);
+        console.warn('Xeno-Voyage: drawing without WebGL.', err);
         failed = true;
       }
       return ready;

@@ -206,11 +206,11 @@ function familyTree(gs, family, sampled, detected) {
   }
   parts.push(`<circle cx="${rootX}" cy="${rootY}" r="15" fill="${found ? col : 'none'}" stroke="${col}" stroke-width="2"${found ? '' : ' stroke-dasharray="4 4"'}/>`);
   if (!found) parts.push(`<text x="${rootX}" y="${rootY + 5}" class="t-q" fill="${col}" style="font-size:16px">?</text>`);
-  parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : marked ? `${family.label}: origin on your chart` : `${family.label}: origin unknown`)}</text>`);
+  parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : marked ? `${family.label}: origin on your map` : `${family.label}: origin unknown`)}</text>`);
   const svg = `<svg viewBox="0 0 ${W} ${leafY + 104}" style="width:100%;max-width:${W}px;min-width:${Math.round(W * 0.8)}px" role="img" aria-label="${esc(family.label)} family tree">${parts.join('')}</svg>`;
   const q = originProgress(save, seed, family.key);
   return el('section', { className: 'tree' }, [
-    el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : q.deduce ? (q.pinpointed ? 'Origin on your chart' : `${q.bearings} bearing${q.bearings === 1 ? '' : 's'}, ${q.left} star${q.left === 1 ? '' : 's'} left`) : q.pinpointed ? 'Origin on your chart' : `${q.count} of ${q.needed} bearings` })]),
+    el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : q.deduce ? (q.pinpointed ? 'Origin on your map' : `${q.bearings} bearing${q.bearings === 1 ? '' : 's'}, ${q.left} star${q.left === 1 ? '' : 's'} left`) : q.pinpointed ? 'Origin on your map' : `${q.count} of ${q.needed} bearings` })]),
     centred(el('div', { className: 'tree-scroll', html: svg })),
   ]);
 }
@@ -451,7 +451,7 @@ export function achievements(gs, stage, root) {
 
 export function credits(gs, stage, root) {
   root.replaceChildren(page('Credits', () => gs.back(), [
-    para('Xeno-Chart is an original concept, designed and refined through, and built with the assistance of, Claude Code (Anthropic).'),
+    para('Xeno-Voyage is an original concept, designed and refined through, and built with the assistance of, Claude Code (Anthropic).'),
     el('p', {}, ['Made by ', el('a', { href: 'https://github.com/ivascaflavius', target: '_blank', rel: 'noopener', text: 'ivascaflavius' }), '. Open source under the MIT license.']),
     para('Set in Forum by Denis Masharov and Albert Sans by Andreas Rasmussen, both under the SIL Open Font License.', 'dim'),
   ]));

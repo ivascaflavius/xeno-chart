@@ -17,6 +17,7 @@ import { EVENTS, FOLLOW_UPS, APPROACH } from '../js/data/events.js';
 import { COMMISSIONS } from '../js/data/commissions.js';
 import { normalizeSave, validateSave } from '../js/data/schema.js';
 import { SCAN_CLEAN_MATCH } from '../js/data/constants.js';
+import * as saveManager from '../js/save/saveManager.js';
 import { bandOf } from '../js/systems/tuning.js';
 import { createQuality, ratios } from '../js/render/quality.js';
 
@@ -207,6 +208,50 @@ test('the page preloads every script the game imports, and nothing else', () => 
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const listed = [...html.matchAll(/rel="modulepreload" href="\.\/([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(listed.sort(), [...seen].sort());
+});
+test('saves from when the game was called Xeno-Chart move to the new name', () => {
+  const real = globalThis.localStorage;
+  const start = (limit = Infinity) => {
+    const m = new Map();
+    const size = (k, v) => [...m].reduce((n, [q, w]) => n + (q === k ? 0 : w.length), v.length);
+    globalThis.localStorage = {
+      getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k), setItem: (k, v) => { if (size(k, String(v)) > limit) throw new Error('full'); m.set(k, String(v)); },
+    };
+    return m;
+  };
+  try {
+    const gs = newRun('moving');
+    const { save, global } = gs;
+    const text = JSON.stringify(save);
+    // all of it moves, nothing changes, nothing is left behind
+    let m = start();
+    m.set('xeno-chart:save:slot1', text);
+    m.set('xeno-chart:global', JSON.stringify({ ...global, commanderName: 'Ada' }));
+    assert.equal(JSON.stringify(saveManager.loadSave(1)), text);
+    assert.equal(saveManager.loadGlobal().commanderName, 'Ada');
+    assert.deepEqual([...m.keys()].sort(), ['xeno-voyage:global', 'xeno-voyage:save:slot1']);
+    // a deleted expedition stays deleted
+    m.set('xeno-chart:save:slot1', text);
+    saveManager.deleteSave(1);
+    assert.equal(saveManager.loadSave(1), null);
+    // what is already under the new name wins
+    m = start();
+    m.set('xeno-chart:global', JSON.stringify({ ...global, commanderName: 'Old' }));
+    m.set('xeno-voyage:global', JSON.stringify({ ...global, commanderName: 'New' }));
+    assert.equal(saveManager.loadGlobal().commanderName, 'New');
+    // no room for two copies: it still loads, and the next save finishes the move
+    m = start(text.length * 1.5);
+    m.set('xeno-chart:save:slot0', text);
+    assert.equal(JSON.stringify(saveManager.loadSave(0)), text);
+    assert.deepEqual([...m.keys()], ['xeno-chart:save:slot0']);
+    assert.ok(saveManager.writeSave(0, JSON.parse(text)));
+    assert.deepEqual([...m.keys()], ['xeno-voyage:save:slot0']);
+    // no room at all: the old copy survives a failed save
+    m = start(text.length + 5);
+    m.set('xeno-chart:save:slot0', text);
+    assert.equal(saveManager.writeSave(0, { ...JSON.parse(text), padding: 'x'.repeat(5000) }), false);
+    assert.equal(m.get('xeno-chart:save:slot0'), text);
+  } finally { globalThis.localStorage = real; }
 });
 test('a tuning band is lost a little below where it was won', () => {
   assert.equal(bandOf(SCAN_CLEAN_MATCH), 3);

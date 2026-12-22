@@ -360,7 +360,7 @@ export const APPROACH = [
     id: 'approach-fossils', within: 45, title: 'A bed of small shells',
     text: 'The seabed of a world that dried out long ago. The oldest shapes here are the simplest, and they are very like what you have been sampling.',
     choices: [
-      { label: 'Core the oldest layer', cost: { oxygen: 3 }, outcomes: one('Older than anything on your chart. The survey team would have wept.', { hydrogen: 8, reveal: 20 }) },
+      { label: 'Core the oldest layer', cost: { oxygen: 3 }, outcomes: one('Older than anything on your map. The survey team would have wept.', { hydrogen: 8, reveal: 20 }) },
       { label: 'Fill the tanks from the brine', outcomes: one('Salt, water, and a few very patient shells.', { water: 9 }) },
     ],
   },

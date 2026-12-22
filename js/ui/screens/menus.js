@@ -52,7 +52,7 @@ export function launch(gs, options) {
 }
 
 const installSteps = () => dialog((close) => [
-  el('h2', { text: 'Install Xeno-Chart' }), para('Tap Share, then Add to Home Screen.'), para('It opens full screen and plays offline.', 'dim'),
+  el('h2', { text: 'Install Xeno-Voyage' }), para('Tap Share, then Add to Home Screen.'), para('It opens full screen and plays offline.', 'dim'),
   el('div', { className: 'actions' }, [button('Got it', close, { kind: 'primary' })]),
 ]);
 
@@ -76,7 +76,7 @@ const installChip = (gs) => whileInstallable('install-chip', (way, draw) => (gs.
 const installSetting = () => whileInstallable('install-setting', (way) => (!way ? null : [
   el('h2', { text: 'Install' }),
   way === 'menu' ? para('Your browser is not offering it right now. If it can install games, look in its own menu for Install or Add to Home Screen.', 'dim')
-    : button('Install Xeno-Chart', () => (way === 'prompt' ? install() : installSteps()), { iconName: 'importIcon', note: 'full screen, plays offline' }),
+    : button('Install Xeno-Voyage', () => (way === 'prompt' ? install() : installSteps()), { iconName: 'importIcon', note: 'full screen, plays offline' }),
 ]));
 
 export function mainMenu(gs, stage, root) {
@@ -89,14 +89,14 @@ export function mainMenu(gs, stage, root) {
   const newRun = () => launch(gs, fresh);
 
   const first = shared
-    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', iconName: 'rocket', note: 'shared chart' })
+    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', iconName: 'rocket', note: 'shared map' })
     : run
       ? button('Continue', () => gs.loadExpedition(latest), { kind: 'primary big', iconName: 'resume', note: `${run.shipName}, ${run.galaxyName}` })
       : button('Launch', newRun, { kind: 'primary big', iconName: 'rocket' });
   root.replaceChildren(el('section', { className: 'title-screen' }, [
     installChip(gs),
     el('div', { className: 'title-block' }, [
-      el('h1', { text: 'Xeno-Chart' }),
+      el('h1', { text: 'Xeno-Voyage' }),
       el('p', { className: 'tagline', text: 'The search for the first life' }),
       para('Every living thing in this galaxy came from one world. Go and find it.'),
     ]),
@@ -104,7 +104,7 @@ export function mainMenu(gs, stage, root) {
       first,
       shared && run ? button('Continue', () => gs.loadExpedition(latest), { iconName: 'resume', note: run.galaxyName }) : null,
       shared || run ? button('New expedition', newRun, { iconName: 'rocket' }) : null,
-      button('Daily chart', () => launch(gs, { seedInput: `daily-${date}` }), { iconName: 'daily', note: best ? `best ${best.score}` : prettyDate(date) }),
+      button('Daily map', () => launch(gs, { seedInput: `daily-${date}` }), { iconName: 'daily', note: best ? `best ${best.score}` : prettyDate(date) }),
       button('Custom launch', () => gs.show('NEW_EXPEDITION'), { iconName: 'sliders', note: 'your ship, your seed' }),
     ]),
     el('nav', { className: 'title-nav' }, [
@@ -160,7 +160,7 @@ export function slots(gs, stage, root) {
         if (!file.files[0]) return;
         const r = await saveManager.importSaveFromFile(file.files[0]);
         file.value = '';
-        if (!r.ok) { dialog((close) => [el('h2', { text: 'That file is not a Xeno-Chart save' }), para('Nothing was changed. Pick a .json file made with Export.'), el('div', { className: 'actions' }, [button('OK', close, { kind: 'primary' })])]); return; }
+        if (!r.ok) { dialog((close) => [el('h2', { text: 'That file is not a Xeno-Voyage save' }), para('Nothing was changed. Pick a .json file made with Export.'), el('div', { className: 'actions' }, [button('OK', close, { kind: 'primary' })])]); return; }
         const go = () => { gs.importSave(r.save, i); draw(); };
         if (s) confirm('Replace this expedition?', `${s.galaxyName} will be overwritten.`, 'Replace', go); else go();
       });
@@ -220,7 +220,7 @@ export function settings(gs, stage, root) {
 }
 
 export function paused(gs, stage, root) {
-  const link = button('Copy link to this chart', () => copyText(linkFor(gs.save.seed), link), { iconName: 'copy' });
+  const link = button('Copy link to this map', () => copyText(linkFor(gs.save.seed), link), { iconName: 'copy' });
   root.replaceChildren(page(gs.save.galaxyName, () => gs.back(), [
     para(`Cycle ${gs.save.cycle}, seed ${gs.save.seed}. Saved after every action.`, 'dim'),
     el('div', { className: 'menu-list' }, [
@@ -230,7 +230,7 @@ export function paused(gs, stage, root) {
       button('How to play', () => gs.show('HELP'), { iconName: 'help' }),
       button('Settings', () => gs.show('SETTINGS'), { iconName: 'settings' }),
       link,
-      gs.save.originFound ? button(allFound(gs.save) ? 'Answer, and go home' : 'Send the chart home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
+      gs.save.originFound ? button(allFound(gs.save) ? 'Answer, and go home' : 'Send the map home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
       button('Main menu', () => gs.show('MAIN_MENU'), { iconName: 'home' }),
     ]),
   ]));
@@ -238,7 +238,7 @@ export function paused(gs, stage, root) {
 
 const ENDINGS = {
   convergence: (s) => ['Somebody answered', `${s.shipName} sends four trees home as one, and a reply to a very old question. Yes. Somebody is here.`],
-  origin: (s) => ['You found where it began', `${s.shipName} sends its chart home. Somebody will spend a lifetime reading it.`],
+  origin: (s) => ['You found where it began', `${s.shipName} sends its map home. Somebody will spend a lifetime reading it.`],
   'life-support': (s) => [s.resources.oxygen <= 0 ? 'Out of air' : 'Out of food', `${s.resources.oxygen <= 0 ? 'Oxygen' : 'Food'} sat at zero for ${LIFE_SUPPORT_COUNTDOWN_CYCLES} cycles. ${s.resources.oxygen <= 0 ? 'Ice and water both make more, so keep some in the hold before drilling deep.' : 'Water makes more, so look for ocean and earth-like worlds.'}`],
   deadlock: () => ['Adrift', 'No fuel, no ore to refine and no beacons left. Next time, save a beacon and leave a system with enough fuel for two jumps.'],
 };
@@ -250,7 +250,7 @@ function endingOf(save) {
   const how = save.gameOverReason === 'deadlock' ? 'the fuel ran out' : save.resources.oxygen <= 0 ? 'the air ran out' : 'the food ran out';
   return allFound(save)
     ? ['Somebody answered', `${save.shipName} had already sent the reply when ${how}. It is still on its way.`]
-    : ['You found where it began', `The chart was already on its way home when ${how}, some way past the Origin. The find is safe.`];
+    : ['You found where it began', `The map was already on its way home when ${how}, some way past the Origin. The find is safe.`];
 }
 
 function sideLine(save) {
@@ -267,7 +267,7 @@ export function gameOver(gs, stage, root) {
   const total = score(save);
   const daily = save.dailyDate;
   const share = [
-    daily ? `Xeno-Chart daily, ${prettyDate(daily)}` : `Xeno-Chart: ${save.galaxyName}`,
+    daily ? `Xeno-Voyage daily, ${prettyDate(daily)}` : `Xeno-Voyage: ${save.galaxyName}`,
     save.originFound ? `Found the Origin in ${save.stats.originJump ?? save.stats.jumpsMade} jumps${originsFound(save).length > 1 ? `, and ${originsFound(save).length} of 4 in all` : ''}` : `${save.stats.systemsVisited.length} systems, ${q.bearings} bearings`,
     `Score ${total}`, linkFor(save.seed),
   ].join('\n');
@@ -292,7 +292,7 @@ export function gameOver(gs, stage, root) {
     ].filter(Boolean)))),
     el('footer', { className: 'page-foot' }, [
       button('New expedition', () => launch(gs, { seedInput: randomSeed() }), { kind: 'primary', iconName: 'rocket' }),
-      button('Same chart again', () => gs.startNewExpedition({
+      button('Same map again', () => gs.startNewExpedition({
         seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
       })),
       button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),

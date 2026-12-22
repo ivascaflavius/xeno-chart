@@ -6,7 +6,7 @@
 //
 // FILES is what is stored on the first visit. `npm test` fails if a file is
 // added to the game and not to this list.
-const CACHE = 'xeno-chart';
+const CACHE = 'xeno-voyage';
 const PATIENCE = 4000; // how long a page load waits for the network before going offline
 const OFFLINE_FOR = 20000; // then everything comes from the cache for a while, so versions never mix
 const FILES = [
@@ -104,7 +104,10 @@ self.addEventListener('install', (e) => {
     await self.skipWaiting();
   })());
 });
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  await caches.delete('xeno-chart'); // what the game was called before
+  await self.clients.claim();
+})()));
 
 async function answer(request) {
   const page = request.mode === 'navigate';

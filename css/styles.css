@@ -325,7 +325,7 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .install-setting .btn { justify-self: start; }
 @media (max-width: 699px) {
   .title-screen { padding: 24px 22px calc(22px + var(--safe-b)); gap: 1.2rem; }
-  .title-block h1 { font-size: clamp(3.4rem, 18.5vw, 5.4rem); }
+  .title-block h1 { font-size: clamp(2.8rem, 16.6vw, 5.4rem); }
   .title-actions, .title-nav { width: 100%; }
   .ship-top { grid-template-columns: 1fr; }
   .ship-art { min-height: 0; height: 200px; }

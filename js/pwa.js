@@ -11,7 +11,7 @@ const tell = () => watchers.forEach((fn) => fn());
 
 // Remembered per browser. A page cannot simply ask "am I installed?", so this
 // is pieced together from every sign there is.
-const KEY = 'xeno-chart-installed';
+const KEY = 'xeno-voyage-installed';
 const remembered = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
 const remember = (yes) => { try { if (yes) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
