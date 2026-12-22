@@ -1,12 +1,20 @@
 {
   "name": "xeno-voyage",
   "private": true,
-  "version": "4.2.0",
+  "version": "5.0.0",
   "description": "The search for the first life: a browser game about charting a living galaxy.",
   "type": "module",
   "license": "MIT",
+  "engines": { "node": ">=20" },
   "scripts": {
+    "start": "node tools/serve.mjs",
     "test": "node tests/rules.test.mjs",
-    "balance": "node tests/balance.mjs"
+    "test:browser": "node tests/browser.test.mjs",
+    "balance": "node tests/balance.mjs",
+    "balance:quick": "node tests/balance.mjs 40",
+    "check": "npm test && npm run balance:quick && npm run test:browser"
+  },
+  "devDependencies": {
+    "playwright": "^1.56.0"
   }
 }

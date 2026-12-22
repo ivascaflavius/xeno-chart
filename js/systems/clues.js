@@ -34,4 +34,5 @@ export function cluesFor(baseSeedInt, sys) {
   return out;
 }
 
-export const hintsAtLife = (clues) => clues.some((c) => c === 'oxygen' || c === 'odd' || c === 'radio');
+export const SIGNS_OF_LIFE = ['oxygen', 'odd', 'radio'];
+export const hintsAtLife = (clues) => clues.some((c) => SIGNS_OF_LIFE.includes(c));

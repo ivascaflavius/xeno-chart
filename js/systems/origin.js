@@ -5,11 +5,12 @@ import { originIdFor, familyOf } from '../procgen/origins.js';
 import { rngFor } from '../procgen/prng.js';
 import {
   BEARING_SPREAD_DEG, LIFE_FAMILIES, TUNED_SPREAD, SIDE_ORIGIN_SCORE, ALL_ORIGINS_SCORE, CRADLE_BEARING_DEG, GENOME_AGES, ORIGIN_PLANETS,
-  ORIGIN_MAX_FROM_START_LY, PULSAR_FIX_SPREAD, HOME_GLOW_LY,
+  ORIGIN_MAX_FROM_START_LY, PULSAR_FIX_SPREAD, HOME_GLOW_LY, FAR_SIGHT,
 } from '../data/constants.js';
 import { hasUpgrade } from './upgrades.js';
 import { hasPerk } from './perks.js';
 import { commissionScore } from './commissions.js';
+import { twistScore } from './setup.js';
 
 // Every family of life traces back to its own Origin. Each sample gives a
 // bearing: a wedge from where it was found that always contains its family's
@@ -101,6 +102,9 @@ function insideWedge(b, pos) {
   return angleGap(Math.atan2(pos.y - b.pos.y, pos.x - b.pos.x), b.angle) <= b.spread + 1e-9;
 }
 
+/** Whether the scanner ship has counted this star's planets from afar. A survey made with it says so (`far`). */
+export const planetsCounted = (save, pos) => save.scanHistory.some((h) => h.far && distanceLy(h, pos) <= h.range * FAR_SIGHT);
+
 /**
  * Whether a star could still be the carbon Origin given everything the player
  * knows, and if not, why not in plain words. Uses only what the chart has
@@ -112,7 +116,7 @@ export function fitOf(save, baseSeedInt, systemId, wedges = bearings(save, baseS
   const known = save.discoveries[systemId];
   if (distanceLy(sys.pos, start.pos) > ORIGIN_MAX_FROM_START_LY) return { fits: false, reason: 'Too far from where you set out.' };
   if (known && !sys.star.stable) return { fits: false, reason: 'No living star here.' };
-  if (known && sys.planets.length !== ORIGIN_PLANETS) return { fits: false, reason: `Home had three worlds. This has ${sys.planets.length || 'none'}.` };
+  if ((known || planetsCounted(save, sys.pos)) && sys.planets.length !== ORIGIN_PLANETS) return { fits: false, reason: `Home had three worlds. This has ${sys.planets.length || 'none'}.` };
   if (known?.tier === 'close' && !sys.isOrigin) return { fits: false, reason: 'You scanned it. The first life is not here.' };
   const miss = wedges.find((b) => !insideWedge(b, sys.pos));
   if (miss) return { fits: false, reason: `Outside the wedge from ${miss.species}.` };
@@ -128,7 +132,7 @@ export function candidates(save, baseSeedInt) {
   let known = 0;
   let close = 0;
   for (const id in save.discoveries) { known += 1; if (save.discoveries[id].tier === 'close') close += 1; }
-  const key = [baseSeedInt, save.createdAt, save.position.systemId, known, close, wedges.map((b) => `${b.planetId}${b.spread.toFixed(5)}`).join()].join('|');
+  const key = [baseSeedInt, save.createdAt, save.position.systemId, known, close, save.scanHistory.length, wedges.map((b) => `${b.planetId}${b.spread.toFixed(5)}`).join()].join('|');
   if (memo.key === key) return memo.list;
   const start = getSystem(baseSeedInt, getStartSystemId(baseSeedInt));
   const list = getSystemsInRadius(baseSeedInt, start.pos, ORIGIN_MAX_FROM_START_LY)
@@ -194,5 +198,6 @@ export function score(save) {
     + side * SIDE_ORIGIN_SCORE
     + (allFound(save) ? ALL_ORIGINS_SCORE : 0)
     + commissionScore(save)
+    + twistScore(save)
     + (save.originFound ? 300 + Math.max(0, 300 - (save.stats.originJump ?? save.stats.jumpsMade) * 5) : 0);
 }

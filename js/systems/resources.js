@@ -37,7 +37,7 @@ export function statusFor(amount, cap) {
 }
 
 /**
- * Check + advance the life-support failure countdown (§5). Call once after
+ * Check + advance the life-support failure countdown. Call once after
  * every cycle-advancing action. Sets save.gameOver when the countdown expires.
  */
 export function updateLifeSupport(save) {
@@ -51,7 +51,7 @@ export function updateLifeSupport(save) {
     : save.lifeSupportCountdown - 1;
   if (save.lifeSupportCountdown <= 0) {
     if (save.difficulty === 'relaxed') {
-      // Relaxed mode never ends the run — it degrades ship capability instead (§9).
+      // Relaxed mode never ends the run — it degrades ship capability instead.
       save.degradedLevel += 1;
       save.lifeSupportCountdown = null;
     } else {

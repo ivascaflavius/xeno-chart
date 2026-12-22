@@ -50,8 +50,13 @@ function write(key, text) {
   localStorage.removeItem(oldName(key));
 }
 
+/** read(), for browsers that refuse storage altogether: the game still starts, it just finds nothing. */
+function tryRead(key) {
+  try { return read(key); } catch { return null; }
+}
+
 export function loadSave(slot) {
-  const raw = read(keyForSlot(slot));
+  const raw = tryRead(keyForSlot(slot));
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
@@ -59,15 +64,6 @@ export function loadSave(slot) {
   } catch {
     return null;
   }
-}
-
-/** One entry per slot, in slot order; null for empty slots. */
-export function loadAllSaves() {
-  const saves = [];
-  for (let slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
-    saves.push(loadSave(slot));
-  }
-  return saves;
 }
 
 export function writeSave(slot, save) {
@@ -85,7 +81,7 @@ export function deleteSave(slot) {
 }
 
 export function loadGlobal() {
-  const raw = read(GLOBAL_STORAGE_KEY);
+  const raw = tryRead(GLOBAL_STORAGE_KEY);
   if (!raw) return createEmptyGlobal();
   try {
     const parsed = JSON.parse(raw);
@@ -107,6 +103,9 @@ function normalizeGlobal(global) {
     graphics: { ...empty.graphics, ...global.graphics },
     achievements: global.achievements || {},
     daily: global.daily || {},
+    // Before streaks were kept, every finished daily counts as played on its day.
+    playedOn: global.playedOn || Object.fromEntries(Object.keys(global.daily || {}).map((d) => [d, true])),
+    weekly: global.weekly || {},
     records: global.records || {},
     runs: Array.isArray(global.runs) ? global.runs : [],
   };
@@ -120,7 +119,7 @@ export function writeGlobal(global) {
   }
 }
 
-/** Clears every save slot (and each one's own codex progress) plus global achievement progress (§14). */
+/** Clears every save slot (and each one's own codex progress) plus global achievement progress. */
 export function resetAllData() {
   for (let slot = 0; slot < SAVE_SLOT_COUNT; slot++) {
     remove(keyForSlot(slot));

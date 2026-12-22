@@ -1,4 +1,4 @@
-// Thin wrapper around the Vibration API (§15c). No-ops silently wherever
+// Thin wrapper around the Vibration API. No-ops silently wherever
 // unsupported (notably iOS Safari) — haptics must always be a redundant
 // layer on top of visual/audio feedback, never load-bearing.
 
@@ -30,7 +30,7 @@ const TIER_PATTERNS = {
   landmark: [40, 50, 40, 50, 40, 50, 100],
 };
 
-/** Pulse scaled by celebration tier (§11a, §15c). */
+/** Pulse scaled by celebration tier. */
 export function vibrateForTier(tier) {
   vibrate(TIER_PATTERNS[tier] || TIER_PATTERNS.minor);
 }

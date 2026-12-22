@@ -15,7 +15,7 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
   const rng = rngFor(baseSeedInt, systemId, 'planet', index);
 
   // A planet's class is restricted to whatever's eligible for its actual
-  // orbital zone (§6/§7 polish round 6) — molten/rocky/hot-Jupiter inward,
+  // orbital zone — molten/rocky/hot-Jupiter inward,
   // water-bearing worlds in the temperate band, ice/ice-giants out in the
   // cold — rather than picking from the whole class list regardless of
   // where in the system it landed.
@@ -40,12 +40,11 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
   const planetId = `${systemId}:p${index}`;
   const sizeRoll = rng.float();
 
-  // A gas giant that landed in the inner zone reads as a "hot Jupiter" (§7
-  // polish) — migrated in close, too hot/tidally battered to keep a ring
+  // A gas giant that landed in the inner zone reads as a "hot Jupiter" — migrated in close, too hot/tidally battered to keep a ring
   // system, so it always renders without one (see portraits.js).
   const hotJupiter = cls.key === 'gas-giant' && zone === 'inner';
 
-  // A binary planet (§7 polish) — a second body sharing this same orbital
+  // A binary planet — a second body sharing this same orbital
   // slot, mutually orbiting a barycenter between them rather than the star
   // directly. Purely cosmetic: no separate minerals/harvesting. Kept simple
   // on purpose — restricted to dwarf/rocky pairs only (the two small, plain
@@ -90,7 +89,7 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
 
 /**
  * Generate every planet in a system. Pure function of (baseSeedInt, systemId).
- * `isStartSystem` guarantees at least one mineral-bearing planet (§2a).
+ * `isStartSystem` guarantees at least one mineral-bearing planet.
  */
 export function generatePlanets(...args) {
   const [baseSeedInt, systemId, star] = args;

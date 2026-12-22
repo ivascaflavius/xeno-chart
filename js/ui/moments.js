@@ -116,6 +116,7 @@ export function showOrigin(gs, result, onDone) {
         carbon ? el('p', { className: 'locked-in' }, [el('b', { text: `Found in ${save.stats.originJump} jumps. ` }), 'The win is yours, and nothing that happens next can take it back.']) : null,
         el('div', { className: 'fragment' }, [el('b', { text: QUESTION }), para(FRAGMENTS[n - 1])]),
         save.rules >= 4 ? el('div', { className: 'perk' }, [el('b', { text: PERKS[family.key].label }), para(PERKS[family.key].effect, 'dim')]) : null,
+        n === 1 && save.rules >= 5 ? para('From now on, being far from home costs no extra air.', 'good') : null,
         el('h3', { text: 'Still out there' }),
         stillOut(gs),
         save.rules >= 4 ? para('Old roads lead from this star to within a few jumps of each. You will find them on the system card.', 'fine') : null,

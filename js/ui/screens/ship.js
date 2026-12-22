@@ -9,9 +9,10 @@ import { getModuleStatuses } from '../../systems/modules.js';
 import { pendingOffers, nextMilestone } from '../../systems/upgrades.js';
 import { UPGRADES } from '../../data/upgrades.js';
 import {
-  SHIP_CLASSES, DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST,
+  DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL,
 } from '../../data/constants.js';
 import { commissionDef } from '../../systems/commissions.js';
+import { shipOf, twistDef } from '../../systems/setup.js';
 import { helpButton } from '../help.js';
 import { hasPerk } from '../../systems/perks.js';
 import { PERKS } from '../../data/question.js';
@@ -33,7 +34,7 @@ export function render(gs, stage, root) {
     if (gs.screen !== 'SHIP') return;
     const offer = gs.offer();
     const hydrogen = getAmount(save, 'hydrogen');
-    const cls = SHIP_CLASSES.find((c) => c.key === save.shipClass);
+    const cls = shipOf(save);
     const next = nextMilestone(save);
     const canBeacon = save.stranded && save.distressBeaconsUsed < gs.beaconMax();
 
@@ -70,7 +71,7 @@ export function render(gs, stage, root) {
         el('div', { className: 'actions' }, [
           button('Drift 1 cycle', () => { gs.drift(); draw(); }, { note: amounts({ oxygen: -DRIFT_OXYGEN_DRAW, food: -DRIFT_FOOD_DRAW }), title: 'Wait while the modules work' }),
           save.rules >= 4 ? button('Burn hydrogen', () => { gs.burnHydrogen(); draw(); }, { disabled: !gs.canBurn(), note: amounts({ hydrogen: -BURN_HYDROGEN_COST, fuel: BURN_HYDROGEN_FUEL }) }) : null,
-          save.moduleDisabled ? button('Repair', () => { gs.repairModule(); draw(); }, { disabled: !gs.canRepair(), note: amounts({ hydrogen: -REPAIR_HYDROGEN_COST }) }) : null,
+          save.moduleDisabled ? button('Repair', () => { gs.repairModule(); draw(); }, { disabled: !gs.canRepair(), note: gs.repairCost() ? amounts({ hydrogen: -gs.repairCost() }) : 'free' }) : null,
           button(`Send beacon (${gs.beaconMax() - save.distressBeaconsUsed} left)`, () => { if (gs.beacon().ok) playDistressCue(); draw(); }, { kind: canBeacon ? 'danger' : '', disabled: !canBeacon, title: canBeacon ? '' : 'Only when no jump is within reach' }),
         ]),
       ]),
@@ -81,7 +82,8 @@ export function render(gs, stage, root) {
       el('section', {}, [
         el('h2', { text: 'Fittings' }),
         el('ul', { className: 'fittings' }, [
-          el('li', {}, [el('b', { text: `${cls.label} hull` }), el('span', { className: 'dim', text: cls.description })]),
+          el('li', {}, [el('b', { text: `${cls.label} hull` }), el('span', { className: 'dim', text: save.rules >= 5 ? cls.description : cls.before })]),
+          save.twist ? el('li', {}, [el('b', { text: `Condition: ${twistDef(save.twist).label.toLowerCase()}` }), el('span', { className: 'dim', text: twistDef(save.twist).text })]) : null,
           ...Object.entries(PERKS).filter(([k]) => hasPerk(save, k)).map(([, p]) => el('li', { className: 'gift' }, [el('b', { text: p.label }), el('span', { className: 'dim', text: p.effect })])),
           ...save.upgrades.map((k) => UPGRADES.find((u) => u.key === k)).map((u) => el('li', {}, [el('b', { text: u.label }), el('span', { className: 'dim', text: u.effect })])),
         ]),

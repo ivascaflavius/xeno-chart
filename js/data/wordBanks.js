@@ -1,4 +1,4 @@
-// Root/prefix/suffix word banks for procedural naming (§7, §11).
+// Root/prefix/suffix word banks for procedural naming.
 // Pure data — consumed by procgen/names.js.
 
 export const GALAXY_ROOTS = [
@@ -35,7 +35,7 @@ export const SHIP_NAME_NOUNS = [
   'Ember', 'Tern', 'Meridian', 'Ronin', 'Sojourner', 'Pilgrim', 'Signal', 'Drift',
 ];
 
-// Real-astronomy-flavored catalog prefixes for system nomenclature (§7) —
+// Real-astronomy-flavored catalog prefixes for system nomenclature —
 // evokes the exoplanet-survey naming convention (Kepler-186, Gliese-667...)
 // without claiming to be any specific real catalog.
 export const STAR_SYSTEM_ROOTS = [

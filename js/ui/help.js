@@ -172,15 +172,15 @@ export const TOPICS = [
   },
   {
     key: 'supplies', title: 'Staying alive', art: flows,
-    text: ['What you drill feeds the ship. Modules turn it into what you need, a little each cycle, and rest when a tank is full.', 'Longer jumps use more air and food, and past 14 light-years they burn fuel twice as fast.'],
+    text: ['What you drill feeds the ship. Modules turn it into what you need, a little each cycle, and rest when a tank is full.', 'Longer jumps use more air and food, and past 14 light-years they burn fuel twice as fast.', 'The further you are from where you set out, the harder the recyclers work, so every jump out there takes more oxygen and food. Leave with ice and water in the hold.'],
   },
   {
     key: 'jump', title: 'Choosing a jump', art: art(jumping),
-    text: ['The dotted ring is as far as your fuel goes. Tap a star to see the cost, the clues, and whether it could be the Origin.'],
+    text: ['The dotted ring is as far as your fuel goes. Tap a star to see the cost, what you would arrive with, the clues, and whether it could be the Origin.', 'Pin a star to come back to, or cross out one you do not believe in. Your notes stay on the map and change nothing else.'],
   },
   {
     key: 'trouble', title: 'When you run low',
-    text: ['Drift for a cycle to let the modules work. Burn 5 hydrogen for 5 fuel, or spend 4 to restart a broken module.', 'If no jump is in reach you can call for fuel, three times a run. If oxygen or food hits zero you have five cycles to fix it.'],
+    text: ['Drift for a cycle to let the modules work. Burn 5 hydrogen for 5 fuel, or spend 4 to restart a broken module. The Standard ship repairs for free.', 'If no jump is in reach you can call for fuel, three times a run. If oxygen or food hits zero you have five cycles to fix it.'],
   },
   {
     key: 'stars', title: 'Special stars',
@@ -191,8 +191,8 @@ export const TOPICS = [
     text: ['Silicon, mirror and polymer life each began somewhere else. Their wedges have their own colours, and two are enough for the map to mark the spot. ', 'Finding the carbon Origin wins the run, and nothing after that can undo it. Every Origin you find also gives the ship a lasting gift, points toward the others, and opens old roads that come out a few jumps short of them.', 'Together they answer a question the first one raises.'],
   },
   {
-    key: 'refits', title: 'Upgrades and commissions',
-    text: ['Upgrades are offered as you visit new systems, and paid for in hydrogen from ice, gas giants and clean scans.', 'A commission is an extra goal you can take before your first jump, worth 150 points.'],
+    key: 'refits', title: 'Upgrades and extra goals',
+    text: ['Upgrades are offered as you visit new systems, and paid for in hydrogen from ice, gas giants and clean scans.', 'A commission is an extra goal you can take before your first jump, worth 150 points.', 'The daily map and the weekly galaxy are the same for everyone. Each week flies under a condition, such as thinner air. Earn achievements to use conditions in a custom launch.'],
   },
 ];
 

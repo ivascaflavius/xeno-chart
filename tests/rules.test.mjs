@@ -6,7 +6,14 @@ import assert from 'node:assert/strict';
 import {
   newRun, play, PLAYERS, getSystem, distanceLy, originProgress, bearings, candidates,
 } from './headless.mjs';
-import { fitOf, score, allFound } from '../js/systems/origin.js';
+import {
+  fitOf, score, allFound, planetsCounted,
+} from '../js/systems/origin.js';
+import { capFor } from '../js/systems/resources.js';
+import { computeJumpCost } from '../js/systems/travel.js';
+import { SIGNS_OF_LIFE } from '../js/systems/clues.js';
+import { weekId, weeklyTwist, streakOf } from '../js/systems/calendar.js';
+import { TWISTS } from '../js/data/twists.js';
 import { roadExit } from '../js/systems/roads.js';
 import { playOn } from './headless.mjs';
 import { veinPass } from '../js/systems/drill.js';
@@ -194,7 +201,7 @@ test('saves from before version 4 load and keep their old rules', () => {
 }
 test('the offline list matches the files on disk', () => {
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-  const listed = new Set([...sw.matchAll(/^ {2}'([^']+)',$/gm)].map((m) => m[1]));
+  const listed = new Set([...sw.matchAll(/^ {2}'([^']+)',\r?$/gm)].map((m) => m[1]));
   const walk = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
   const onDisk = [...walk('js'), ...walk('css'), ...walk('assets')].filter((f) => /\.(js|css|woff2|svg|png)$/.test(f) && !f.includes('/share') && !f.includes('/shots/'));
   for (const f of onDisk) assert.ok(listed.has(f), `add ${f} to sw.js`);
@@ -269,6 +276,10 @@ test('graphics settle on a level that keeps up, and remember it', () => {
   assert.equal(run(g, 1 / 60, 5e6).level, 'low');
   assert.equal(run(g, 1 / 60, 1e6).level, 'high'); // another screen starts afresh
   assert.equal(run({ ...g, mode: 'medium' }, 1 / 25, 5e6).level, 'medium');
+  // a phone saving power holds everything to 30 frames a second, however little is drawn
+  const saving = { mode: 'auto', level: null, area: 0, at: 0 };
+  assert.equal(run(saving, 1 / 30, 5e6).level, 'high');
+  assert.equal(saving.level, 'high');
   const { gl, chart } = ratios({ gl: 2.4e6, glDpr: 1.25, dpr: 1.5 }, 3440, 1300, 1);
   assert.ok(gl < 1 && gl * gl * 3440 * 1300 < 2.41e6);
   assert.equal(chart, 1);
@@ -329,6 +340,121 @@ test('the longer game can be finished', () => {
   all[0].gs.save.gameOver = false;
   all[0].gs.finishRun();
   assert.equal(all[0].save.gameOverReason, 'convergence');
+});
+test('air costs more far from home, until an Origin is found', () => {
+  const gs = newRun('deep');
+  const s = gs.save;
+  const far = getSystemsInRadius(gs.baseSeedInt, gs.currentSystem().pos, 100).map((x) => ({ ...x, d: distanceLy(x.pos, gs.currentSystem().pos) })).sort((a, b) => b.d - a.d)[0];
+  assert.ok(gs.farCost(far.id) >= 8);
+  assert.equal(gs.farCost(gs.unchartedNearby()[0].id), 0);
+  s.originFound = true;
+  assert.equal(gs.farCost(far.id), 0);
+  s.originFound = false;
+  s.rules = 4; // runs from before keep their costs
+  assert.equal(gs.farCost(far.id), 0);
+});
+test('the jump card promises what the ship arrives with', () => {
+  for (const seed of seeds(20, 'arrive')) {
+    const gs = newRun(seed);
+    Object.assign(gs.save.resources, { oxygen: 7, food: 5 });
+    const id = gs.unchartedNearby().map((x) => x.id).find((x) => gs.previewJump(x).canAfford);
+    if (!id) continue;
+    const said = gs.arrivalAfter(gs.previewJump(id).cost);
+    gs.jump(id);
+    for (const k of ['fuel', 'oxygen', 'food']) assert.ok(Math.abs(gs.save.resources[k] - said[k]) < 1e-9, `${seed} ${k}`);
+  }
+});
+test('each ship has a rule of its own, and older runs keep the old ships', () => {
+  const at = (shipClass) => newRun('ships', { shipClass });
+  const [std, scan, haul] = ['standard', 'scanner', 'efficient'].map(at);
+  assert.ok(std.save.buffers.ice > 0 && scan.save.buffers.ice === 0);
+  std.save.moduleDisabled = { key: 'reactor', cyclesLeft: 3 };
+  assert.ok(std.canRepair());
+  assert.ok(capFor(scan.save, 'ore') < capFor(std.save, 'ore'));
+  assert.ok(capFor(haul.save, 'oxygen') < capFor(std.save, 'oxygen') && haul.save.resources.oxygen <= capFor(haul.save, 'oxygen'));
+  // the long-hauler pays the same for every light-year
+  const cost = (gs, ly) => computeJumpCost(gs.save, ly, null).fuel;
+  assert.ok(Math.abs((cost(haul, 40) - cost(haul, 30)) - (cost(haul, 12) - cost(haul, 2))) < 1e-9);
+  assert.ok(cost(std, 40) - cost(std, 30) > cost(std, 12) - cost(std, 2));
+  scan.save.rules = 4;
+  assert.equal(capFor(scan.save, 'ore'), 30);
+});
+test('the scanner ship counts planets from afar, and only truly', () => {
+  let ruledOut = 0;
+  for (const seed of seeds(12, 'far')) {
+    const gs = newRun(seed, { shipClass: 'scanner' });
+    gs.survey();
+    for (const { id, pos } of getSystemsInRadius(gs.baseSeedInt, gs.currentSystem().pos, gs.sensorRange() * 2)) {
+      if (gs.save.discoveries[id]) continue;
+      const three = getSystem(gs.baseSeedInt, id).planets.length === 3;
+      assert.ok(planetsCounted(gs.save, pos));
+      const { fits } = fitOf(gs.save, gs.baseSeedInt, id);
+      if (!three) { assert.ok(!fits); ruledOut += 1; }
+    }
+    assert.ok(fitOf(gs.save, gs.baseSeedInt, gs.originId()).fits);
+  }
+  assert.ok(ruledOut > 50, String(ruledOut));
+});
+test('conditions do what they say, and never touch older runs', () => {
+  const at = (twist) => newRun('twist', { twist });
+  assert.equal(capFor(at('thin-air').save, 'oxygen'), 22);
+  const silent = at('radio-silence');
+  assert.equal(silent.beaconMax(), 0);
+  silent.save.stranded = true;
+  assert.ok(!silent.beacon().ok);
+  assert.ok(!silent.commissionOffer().some((c) => c.key === 'no-beacons'));
+  const quiet = at('quiet-sky');
+  quiet.survey();
+  for (const id of Object.keys(quiet.save.discoveries)) assert.ok(!quiet.clues(id).some((c) => SIGNS_OF_LIFE.includes(c)));
+  const old = at('old-charts');
+  assert.ok(Object.keys(old.save.discoveries).length > 8 && old.save.resources.fuel < 20);
+  const thin = at('thin-air');
+  thin.save.rules = 4;
+  assert.equal(capFor(thin.save, 'oxygen'), 30);
+  const plain = at(null);
+  assert.equal(score({ ...plain.save, originFound: true, twist: 'thin-air' }) - score({ ...plain.save, originFound: true }), 150);
+  for (const t of TWISTS) assert.ok(ACHIEVEMENTS.some((a) => a.key === t.unlock), t.key);
+  // under every one of them the search can still be won
+  for (const t of TWISTS) assert.ok(seeds(8, 'tw').some((x) => play(x, PLAYERS.careful, { twist: t.key }).save.originFound), t.key);
+});
+test('days, weeks and streaks are counted right', () => {
+  assert.equal(weekId(new Date(2026, 11, 22)), '2026-W52');
+  assert.equal(weekId(new Date(2027, 0, 1)), '2026-W53');
+  assert.equal(weekId(new Date(2027, 0, 4)), '2027-W01');
+  const weeks = Array.from({ length: 160 }, (_, i) => weeklyTwist(`weekly-${weekId(new Date(2026, 11, 21 + i * 7))}`));
+  weeks.forEach((t, i) => { assert.ok(t); assert.notEqual(t, weeks[i - 1], `week ${i}`); });
+  assert.equal(new Set(weeks).size, TWISTS.length);
+  const played = { '2026-12-20': 1, '2026-12-21': 1, '2026-12-22': 1, '2026-12-18': 1 };
+  assert.equal(streakOf(played, new Date(2026, 11, 22)), 3);
+  assert.equal(streakOf(played, new Date(2026, 11, 23)), 3); // today is still open
+  assert.equal(streakOf(played, new Date(2026, 11, 24)), 0);
+  const gs = newRun('weekly-2026-W52', { twist: 'nonsense' });
+  assert.equal(gs.save.twist, weeklyTwist('weekly-2026-W52'));
+  gs.save.originFound = true;
+  gs.finishRun();
+  assert.ok(gs.global.weekly['2026-W52'].score > 0);
+});
+test('notes on the map are only notes', () => {
+  const gs = newRun('marks');
+  const before = JSON.stringify(gs.save);
+  gs.mark(gs.originId(), 'out');
+  assert.ok(fitOf(gs.save, gs.baseSeedInt, gs.originId()).fits);
+  gs.mark(gs.originId(), 'pin');
+  assert.equal(gs.save.marks[gs.originId()], 'pin');
+  gs.mark(gs.originId(), 'pin');
+  assert.equal(JSON.stringify({ ...gs.save, lastPlayedAt: 0 }), JSON.stringify({ ...JSON.parse(before), lastPlayedAt: 0 }));
+});
+test('a save that fails is reported once, and so is the next that works', () => {
+  const gs = newRun('full');
+  const said = [];
+  gs.on('saved', (ok) => said.push(ok));
+  const { setItem } = localStorage;
+  try {
+    localStorage.setItem = () => { throw new Error('full'); };
+    gs.persistSave(); gs.persistSave();
+  } finally { localStorage.setItem = setItem; }
+  gs.persistSave(); gs.persistSave();
+  assert.deepEqual(said, [false, true]);
 });
 test('most sensible players find the Origin', () => {
   const won = runs.filter((r) => r.save.originFound).length / runs.length;

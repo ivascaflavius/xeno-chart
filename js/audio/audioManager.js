@@ -1,5 +1,5 @@
 // All audio is synthesized via the Web Audio API — no external audio files
-// (§15, §21). Short envelope-shaped tones for actions and finds here; the
+//. Short envelope-shaped tones for actions and finds here; the
 // generative score lives in music.js and has its own switch.
 import { setMusic } from './music.js';
 
@@ -65,7 +65,7 @@ const STINGER_NOTES = {
   ],
 };
 
-/** Distinct short cue for a discovery/achievement, scaled by celebration tier (§11a, §15). */
+/** Distinct short cue for a discovery/achievement, scaled by celebration tier. */
 export function playStinger(tier) {
   if (!settings.enabled) return;
   const audioCtx = ensureContext();
@@ -78,7 +78,7 @@ export function playStinger(tier) {
   }
 }
 
-/** Warning cue for life-support turning critical (§15). */
+/** Warning cue for life-support turning critical. */
 export function playWarning() {
   if (!settings.enabled) return;
   const audioCtx = ensureContext();
@@ -194,7 +194,7 @@ export function playGameOverCue() {
 }
 
 // Pause all audio when the tab is backgrounded, regardless of the on/off
-// setting, so nothing keeps playing unattended (§15).
+// setting, so nothing keeps playing unattended.
 document.addEventListener('visibilitychange', () => {
   if (!ctx) return;
   if (document.hidden) {

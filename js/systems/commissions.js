@@ -4,9 +4,9 @@ import { rngFor } from '../procgen/prng.js';
 export const commissionDef = (key) => COMMISSIONS.find((c) => c.key === key) || null;
 
 /** Three commissions for this chart, the same for everyone who flies it. */
-export function commissionOffer(baseSeedInt) {
+export function commissionOffer(baseSeedInt, skip = []) {
   const rng = rngFor(baseSeedInt, 'commissions');
-  const pool = [...COMMISSIONS];
+  const pool = COMMISSIONS.filter((c) => !skip.includes(c.key));
   return Array.from({ length: 3 }, () => pool.splice(Math.floor(rng.float() * pool.length), 1)[0]);
 }
 

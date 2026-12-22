@@ -26,11 +26,21 @@ export function createQuality(settings, save) {
   let strikes = 0;
   let frames = [];
   let fps = 0;
+  let from = null; // { level, typical } when Auto began stepping down
+  let held = false; // the frame rate is limited by something other than the scene
 
   const auto = () => settings().mode === 'auto';
   let wasAuto = auto();
 
+  /**
+   * Low power mode on a phone holds every page to 30 frames a second. That looks
+   * like a scene too heavy to draw, except that drawing less changes nothing.
+   */
+  const limited = (typical) => from && typical > 0.031 && typical < 0.036 && Math.abs(typical - from.typical) < 0.002;
+
   function start(area) {
+    from = null;
+    held = false;
     const s = settings();
     const same = s.area && Math.abs(s.area - area) / area < 0.25;
     foundFor = area;
@@ -64,10 +74,21 @@ export function createQuality(settings, save) {
       fps = Math.round(1 / typical);
       frames = [];
       if (!auto()) return;
+      if (held) { if (typical < 0.028) held = false; else return; }
       strikes = typical > SLOW ? strikes + 1 : 0;
       if (strikes < 2) return;
       const i = LEVELS.indexOf(level);
-      if (i > 0) { level = LEVELS[i - 1]; remember(); }
+      if (i > 0) {
+        if (!from) from = { level, typical };
+        level = LEVELS[i - 1];
+        remember();
+      } else if (limited(typical)) {
+        // Low was no faster than where it started, so the scene was never the reason.
+        level = from.level;
+        from = null;
+        held = true;
+        remember();
+      }
       this.rest();
     },
   };

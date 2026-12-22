@@ -14,7 +14,7 @@ export const button = (label, onClick, {
     iconName ? el('span', { className: 'btn-icon', html: icon(iconName, 20) }) : null,
     // `short` takes over on phones, where three buttons share one row
     el('span', { className: `btn-label${short ? ' long' : ''}`, text: label }),
-    short ? el('span', { className: 'btn-label short', text: short, 'aria-hidden': 'true' }) : null,
+    short ? el('span', { className: 'btn-label short', text: short }) : null,
   ]),
   note ? el('span', { className: 'btn-note' }, [].concat(note)) : null,
 ]);
@@ -28,8 +28,8 @@ const RES_LABEL = {
 };
 
 /** A run of signed amounts, e.g. −9 fuel, +12 ore. `amounts` maps resource to signed number. */
-export function amounts(map, { plain = false } = {}) {
-  return el('span', { className: 'amounts' }, Object.entries(map).filter(([, v]) => Math.abs(v) >= 0.05).map(([k, v]) => {
+export function amounts(map, { plain = false, zeros = false } = {}) {
+  return el('span', { className: 'amounts' }, Object.entries(map).filter(([, v]) => zeros || Math.abs(v) >= 0.05).map(([k, v]) => {
     const n = Math.abs(v) < 10 && v % 1 ? Math.abs(v).toFixed(1).replace(/\.0$/, '') : Math.round(Math.abs(v));
     const sign = plain ? '' : v < 0 ? '−' : '+';
     return el('span', { className: `amount res-${k}${!plain && v < 0 ? ' down' : ''}`, title: RES_LABEL[k] }, [
@@ -73,13 +73,21 @@ export function tabs(defs, render) {
 export function choices(options, value, onPick) {
   const wrap = el('div', { className: 'choices' });
   const draw = (current) => wrap.replaceChildren(...options.map((o) => el('button', {
-    className: `choice${o.key === current ? ' on' : ''}`, 'aria-pressed': String(o.key === current), type: 'button', onClick: () => { onPick(o.key); draw(o.key); },
+    className: `choice${o.key === current ? ' on' : ''}`, 'aria-pressed': String(o.key === current), disabled: o.disabled, type: 'button', onClick: () => { onPick(o.key); draw(o.key); },
   }, [el('b', { text: o.label }), o.note ? el('span', { text: o.note }) : null])));
   draw(value);
   return wrap;
 }
 
 const GHOST_CLICK_GUARD_MS = 300;
+const open = []; // dialogs on screen, the top one last
+let watcher = null;
+/** `fn` runs whenever a dialog opens or closes. */
+export const onDialogs = (fn) => { watcher = fn; };
+export const openDialogs = () => open.length;
+/** Closes the top dialog, if it may be waved away. */
+export const closeDialog = () => { const top = open.at(-1); if (top?.dismissable) top.close(); };
+export const closeAllDialogs = () => [...open].reverse().forEach((d) => d.close());
 
 /** A dialog over everything. `build(close)` returns its content. */
 export function dialog(build, { className = '', dismissable = true } = {}) {
@@ -87,18 +95,25 @@ export function dialog(build, { className = '', dismissable = true } = {}) {
   const previous = document.activeElement;
   const box = el('div', { className: `dialog ${className}`, role: 'dialog', 'aria-modal': 'true' });
   const veil = el('div', { className: 'veil' }, [box]);
+  const self = { dismissable, close: null };
   const close = () => {
+    if (!open.includes(self)) return;
+    open.splice(open.indexOf(self), 1);
     veil.remove();
     document.removeEventListener('keydown', onKey);
     previous?.focus?.();
+    watcher?.();
   };
-  function onKey(e) { if (e.key === 'Escape' && dismissable) close(); }
+  self.close = close;
+  function onKey(e) { if (e.key === 'Escape' && dismissable && open.at(-1) === self) close(); }
   // On touch, the tap that opened this can land a second "click" on whatever is now under the finger.
   veil.addEventListener('click', (e) => { if (performance.now() - openedAt < GHOST_CLICK_GUARD_MS && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
   if (dismissable) veil.addEventListener('click', (e) => { if (e.target === veil) close(); });
   document.addEventListener('keydown', onKey);
   box.append(...[].concat(build(close)).filter(Boolean));
   document.body.appendChild(veil);
+  open.push(self);
+  watcher?.();
   (box.querySelector('.btn.primary:not(:disabled)') || box.querySelector('button'))?.focus({ preventScroll: true });
   return { close, box };
 }

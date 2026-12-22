@@ -9,7 +9,7 @@ import { hasPerk } from './perks.js';
 /** True when hazards no longer touch this ship. */
 export const shrugsOff = (save) => hasUpgrade(save, 'plating') || hasPerk(save, 'silicon');
 
-// Pure multiplier lookups for the hazard flag on a system (§10) — kept
+// Pure multiplier lookups for the hazard flag on a system — kept
 // separate from travel.js so "what a hazard does" stays in one place
 // regardless of which action (scan, jump) ends up applying it.
 

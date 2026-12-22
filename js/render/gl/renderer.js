@@ -244,11 +244,11 @@ export function createRenderer(canvas) {
       gl.enable(gl.BLEND);
     },
     planet(x, y, r, look, {
-      light, time, reveal = 1,
+      light, time, reveal = 1, life = 0, lifeColor = [0, 0, 0], moon = [0, 0, 0], moonR = 0,
     }) {
       const extent = look.uRing ? 2.45 : 1.45;
       use('planet', {
-        ...look, uCenter: [x, y], uSize: [r * extent, r * extent], uView: this.view, uExtent: extent, uPx: 1.3 / Math.max(1, r), uTime: time, uLight: light, uReveal: reveal,
+        ...look, uCenter: [x, y], uSize: [r * extent, r * extent], uView: this.view, uExtent: extent, uPx: 1.3 / Math.max(1, r), uTime: time, uLight: light, uReveal: reveal, uLife: life, uLifeCol: lifeColor, uMoon: moon, uMoonR: moonR,
       });
       draw();
     },

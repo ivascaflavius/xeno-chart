@@ -28,7 +28,7 @@ export const PLAYERS = {
 export function play(seed, player = PLAYERS.careful, options = {}) {
   const gs = newRun(seed, options);
   const s = gs.save;
-  const log = { firstBearing: null, threeBearings: null, sure: null, leftAtThree: null, minOxygen: 30, minFood: 30 };
+  const log = { firstBearing: null, threeBearings: null, sure: null, leftAtThree: null };
   let guard = 0;
   while (!s.gameOver && !s.originFound && guard++ < 90) {
     if (s.pendingEvent) {
@@ -73,8 +73,6 @@ export function play(seed, player = PLAYERS.careful, options = {}) {
       gs.drift();
     }
     if (s.gameOver) break;
-    log.minOxygen = Math.min(log.minOxygen, s.resources.oxygen);
-    log.minFood = Math.min(log.minFood, s.resources.food);
 
     const now = originProgress(s, gs.baseSeedInt);
     const fits = candidates(s, gs.baseSeedInt);
@@ -102,6 +100,8 @@ export function play(seed, player = PLAYERS.careful, options = {}) {
       if (aim) v += (distanceLy(sys.pos, aim) - distanceLy(t.pos, aim)) * (sure ? 2 : 1);
       else if (wedge) v += Math.cos(Math.atan2(t.pos.y - sys.pos.y, t.pos.x - sys.pos.x) - wedge.angle) * 5;
       if (now.bearings && fit.has(id)) v += known ? 40 : 6;
+      // The card shows what would be left. Only a careless player ignores it.
+      if (player.drift && (pv.after.oxygen <= 0 || pv.after.food <= 0)) v -= 60;
       if (sure && id === sure.id) v = 1e4;
       if (!best || v > best.v) best = { id, v };
     }

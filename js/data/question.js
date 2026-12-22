@@ -22,7 +22,7 @@ export const TRUTH = {
 
 /** What a cradle leaves the ship with, for the rest of the run. */
 export const PERKS = {
-  carbon: { label: 'Common ancestor', effect: 'Your crew breathes and eats like home. Jumps use 1 less oxygen and 1 less food.' },
+  carbon: { label: 'Common ancestor', effect: 'Your crew breathes and eats like home, however far it is. Jumps use 1 less oxygen and 1 less food.' },
   silicon: { label: 'Stone skin', effect: 'Flares, radiation and asteroids no longer slow you, and drill collapses are a quarter less likely.' },
   mirror: { label: 'Half the distance', effect: 'Jumps use a quarter less fuel.' },
   polymer: { label: 'Self-mending', effect: 'Modules can no longer be knocked offline, and every tank holds 8 more.' },

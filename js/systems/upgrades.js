@@ -2,6 +2,7 @@ import { UPGRADES } from '../data/upgrades.js';
 import { UPGRADE_MILESTONES } from '../data/constants.js';
 import { rngFor } from '../procgen/prng.js';
 import { hasPerk } from './perks.js';
+import { capShift } from './setup.js';
 
 export const hasUpgrade = (save, key) => !!save?.upgrades?.includes(key);
 
@@ -14,7 +15,7 @@ const CAP_BONUS = {
 export function capBonus(save, key) {
   const [upgrade, bonus] = CAP_BONUS[key] || [];
   const mending = hasPerk(save, 'polymer') && TANKS.includes(key) ? 8 : 0;
-  return (hasUpgrade(save, upgrade) ? bonus : 0) + mending;
+  return (hasUpgrade(save, upgrade) ? bonus : 0) + mending + capShift(save, key);
 }
 
 /** Offers earned by systems visited but not yet taken. */

@@ -1,4 +1,4 @@
-// Cosmetic star/planet stat display (§7 polish round 6) — pure derived
+// Cosmetic star/planet stat display — pure derived
 // values, not new procgen state: every range below is interpolated by the
 // star's existing `massRoll` or planet's existing `sizeRoll` (already
 // generated for portrait sizing), so the same object always reports the

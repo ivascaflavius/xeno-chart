@@ -1,8 +1,8 @@
-// Single source of truth for the save shape (§14). Bump SAVE_VERSION and
+// Single source of truth for the save shape. Bump SAVE_VERSION and
 // extend validateSave whenever the shape changes.
 
-export const SAVE_VERSION = 4;
-const READABLE_VERSIONS = [1, 2, 3, 4]; // older saves are upgraded on load, see normalizeSave()
+export const SAVE_VERSION = 5;
+const READABLE_VERSIONS = [1, 2, 3, 4, 5]; // older saves are upgraded on load, see normalizeSave()
 export const GLOBAL_VERSION = 1;
 
 export function createEmptySave() {
@@ -10,7 +10,8 @@ export function createEmptySave() {
     version: SAVE_VERSION,
     // Which rules this run was started under. Runs from before version 4 finish
     // under the old ones: bearings reveal the Origin, no veins, old jump costs.
-    rules: 4,
+    // Rules 5: air costs more far from home, ships have traits, conditions.
+    rules: 5,
     seed: '',
     galaxyName: '',
     difficulty: 'expedition', // 'relaxed' | 'expedition'
@@ -48,6 +49,12 @@ export function createEmptySave() {
     track: [],
     // 'YYYY-MM-DD' when this is a daily chart, else null.
     dailyDate: null,
+    // 'YYYY-Www' when this is a weekly galaxy, else null.
+    weekId: null,
+    // The condition it flies under: a key in data/twists.js, or null.
+    twist: null,
+    // The player's own notes on the map: systemId -> 'pin' | 'out'
+    marks: {},
     // systemId -> 'rough' | 'good' | 'clean' — how well its close scan was tuned
     scanQuality: {},
     // The drill in progress: { planetId, pass, hopper: { mineral: amount } } | null
@@ -70,7 +77,7 @@ export function createEmptySave() {
     commission: null,
     // Set when this run is the guided first flight: the last step dismissed by hand
     tutorial: null,
-    // { key, cyclesLeft } | null — set by a hostile intelligent-life encounter (§3, Phase 3)
+    // { key, cyclesLeft } | null — set by a hostile intelligent-life encounter
     moduleDisabled: null,
     stats: {
       systemsVisited: [],
@@ -113,7 +120,7 @@ export function createEmptySave() {
     // expedition, shown in the Journal screen. systemId/planetId (when present) let the
     // Journal screen look up and show the real star/planet portrait next to the entry.
     journal: [],
-    // track -> { key: true } — discovered/locked state for the Codex (§11), scoped to this
+    // track -> { key: true } — discovered/locked state for the Codex, scoped to this
     // save slot rather than global: each expedition charts its own galaxy, so what you've
     // found in one shouldn't already show as discovered in another.
     codex: {
@@ -141,6 +148,10 @@ export function createEmptyGlobal() {
     installDismissed: false,
     // 'YYYY-MM-DD' -> { score, origin, jumps } — best result per daily chart
     daily: {},
+    // 'YYYY-MM-DD' -> true when that day's map was finished on the day, for the streak
+    playedOn: {},
+    // 'YYYY-Www' -> the same for weekly galaxies
+    weekly: {},
     // key -> best value across every run, see systems/records.js
     records: {},
     // One line per finished run, oldest first, for comparisons

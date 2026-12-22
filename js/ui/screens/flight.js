@@ -3,12 +3,12 @@
 import { el } from '../components/dom.js';
 import { icon, badge } from '../components/icons.js';
 import {
-  button, iconOnly, amounts, para, fact, dialog,
+  button, iconOnly, amounts, para, fact, dialog, confirm,
 } from '../components/kit.js';
 import { getAmount, capFor } from '../../systems/resources.js';
 import { pendingOffers } from '../../systems/upgrades.js';
 import {
-  originProgress, knownOrigins, allProgress, deduces, fitOf, originsFound,
+  originProgress, knownOrigins, allProgress, fitOf, originsFound, planetsCounted,
 } from '../../systems/origin.js';
 import { CLUES } from '../../systems/clues.js';
 import { commissionDef } from '../../systems/commissions.js';
@@ -23,7 +23,7 @@ import { planetThumb } from '../../render/thumbs.js';
 import { hasAnyAffordableJump } from '../../systems/travel.js';
 import {
   LONG_RANGE_SCAN_CHARGE_COST, DRILL_OXYGEN_DRAW, CLEAN_SCAN_CHARGE_REFUND, CLEAN_SCAN_HYDROGEN,
-  ORIGIN_MAX_FROM_START_LY, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST,
+  ORIGIN_MAX_FROM_START_LY, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, THIN_RESERVE, LIFE_SUPPORT_COUNTDOWN_CYCLES,
 } from '../../data/constants.js';
 import { openTuner } from '../tuner.js';
 import {
@@ -276,6 +276,23 @@ export function render(gs, stage, root) {
     });
   }
 
+  /** What the ship would arrive with, and a word about it when that is not much. */
+  function arrivalOf(cost) {
+    const tanks = gs.arrivalAfter(cost);
+    const low = ['oxygen', 'food'].filter((k) => tanks[k] < THIN_RESERVE).sort((a, b) => tanks[a] - tanks[b])[0];
+    const out = !!low && tanks[low] <= 0;
+    const makes = low === 'food' ? 'water' : 'ice or water';
+    const text = !low ? null : out
+      ? `You would arrive with no ${low}, and ${LIFE_SUPPORT_COUNTDOWN_CYCLES} cycles to find some ${makes}.`
+      : `You would arrive with only ${Math.max(1, Math.round(tanks[low]))} ${low} left.`;
+    return { tanks, out, text };
+  }
+  /** Jumps, but asks first when the tanks would run dry on the way. */
+  function tryJump(cost, go) {
+    const { out, text } = arrivalOf(cost);
+    if (out && save.lifeSupportCountdown === null) confirm('Jump on empty?', text, 'Jump anyway', go); else go();
+  }
+
   function jump(id, viaWormhole, road = null) {
     const r = road ? gs.takeRoad(road) : gs.jump(id, { viaWormhole });
     if (!r.ok) return;
@@ -392,7 +409,7 @@ export function render(gs, stage, root) {
     return el('div', { className: `alert${a.bad ? ' bad' : ''}` }, [
       para(a.text),
       a.act ? button({ drift: 'Drift 1 cycle', beacon: 'Send beacon', burn: 'Burn hydrogen', repair: 'Repair it now' }[a.act], act[a.act], {
-        kind: a.act === 'beacon' ? 'danger' : '', disabled: locked, note: { burn: amounts({ hydrogen: -BURN_HYDROGEN_COST, fuel: BURN_HYDROGEN_FUEL }), repair: amounts({ hydrogen: -REPAIR_HYDROGEN_COST }) }[a.act],
+        kind: a.act === 'beacon' ? 'danger' : '', disabled: locked, note: { burn: amounts({ hydrogen: -BURN_HYDROGEN_COST, fuel: BURN_HYDROGEN_FUEL }), repair: gs.repairCost() ? amounts({ hydrogen: -gs.repairCost() }) : 'free' }[a.act],
       }) : null,
     ]);
   }
@@ -457,10 +474,13 @@ export function render(gs, stage, root) {
     const visited = save.stats.systemsVisited.includes(id);
     const origin = knownOrigins(save, gs.baseSeedInt).find((o) => o.id === id);
     const isOrigin = !!origin;
-    let sub = known ? `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}` : 'Uncharted. Survey first to see what is there.';
+    let sub = known ? `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}`
+      : planetsCounted(save, sys.pos) ? `Uncharted, but you can count ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'} from here.` : 'Uncharted. Survey first to see what is there.';
     if (isOrigin) sub = origin.family === 'carbon' ? 'Every bearing crosses here.' : `Where ${LIFE_NAMES[origin.family].toLowerCase()} began.`;
     const facts = [['Distance', `${p.distance.toFixed(1)} ly`]];
-    if (p.canAfford) facts.push(['Fuel after', `${Math.round(p.fuelAfter)} of ${capFor(save, 'fuel')}`]);
+    const arrive = arrivalOf(p.cost);
+    if (p.canAfford) facts.push(['On arrival', amounts(arrive.tanks, { plain: true, zeros: true })]);
+    const far = gs.farCost(id);
     let leftHere = null;
     const left = known?.tier === 'close' ? sys.planets.filter((q) => Object.keys(q.minerals).length && !save.sealedSites[q.id]) : [];
     if (left.length) {
@@ -475,12 +495,20 @@ export function render(gs, stage, root) {
       clueRow(id),
       leftHere,
       gs.currentSystem().star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
-      p.canAfford ? null : para('Not enough fuel for this jump.', 'bad'),
-      el('div', { className: 'actions' }, [lit(button(visited ? 'Jump back' : 'Jump', () => jump(id, false), {
-        kind: 'primary', iconName: 'rocket', disabled: !p.canAfford || locked, note: amounts({ fuel: -p.cost.fuel, oxygen: -p.cost.oxygen, food: -p.cost.food }),
+      !p.canAfford ? para('Not enough fuel for this jump.', 'bad') : arrive.text ? para(arrive.text, arrive.out ? 'bad' : 'warn') : null,
+      p.canAfford && far ? para(`${far} of that oxygen is for being so far from home.`, 'fine') : null,
+      isOrigin ? null : markRow(id),
+      el('div', { className: 'actions' }, [lit(button(visited ? 'Jump back' : 'Jump', () => tryJump(p.cost, () => jump(id, false)), {
+        kind: arrive.out && p.canAfford ? 'danger' : 'primary', iconName: 'rocket', disabled: !p.canAfford || locked, note: amounts({ fuel: -p.cost.fuel, oxygen: -p.cost.oxygen, food: -p.cost.food }),
       }), 'jump')]),
     ];
   }
+
+  /** The player's own notes. They never change what the map works out, only how a star is drawn. */
+  const markRow = (id) => el('div', { className: 'marks', role: 'group', 'aria-label': 'Your note on this star' }, [['pin', 'Pin', 'pin'], ['out', 'Cross out', 'close']].map(([kind, label, iconName]) => {
+    const on = save.marks[id] === kind;
+    return el('button', { type: 'button', className: `mark ${kind}${on ? ' on' : ''}`, 'aria-pressed': String(on), onClick: () => gs.mark(id, kind) }, [el('span', { html: icon(iconName, 16) }), el('span', { text: on ? { pin: 'Pinned', out: 'Crossed out' }[kind] : label })]);
+  }));
 
   /** How much more of a mineral the hold can take, after what is in the hopper. */
   const room = (m) => capFor(save, m) - getAmount(save, m) - (save.drill?.hopper?.[m] || 0);
@@ -571,7 +599,7 @@ export function render(gs, stage, root) {
       para('Whoever was here first left ways through. Each comes out a few jumps short of another beginning.', 'dim'),
       ...roads.map((r) => el('div', { className: `road fam-${r.family}` }, [
         el('span', {}, [el('b', { text: LIFE_NAMES[r.family] }), el('span', { className: 'dim', text: `${Math.round(r.distance)} ly, ${WHEREABOUTS[r.family].replace(' of where you set out', ' of home')}` })]),
-        button('Take it', () => jump(r.exitId, true, r.family), { disabled: !r.canAfford || locked, note: amounts({ fuel: -r.cost.fuel }) }),
+        button('Take it', () => tryJump(r.cost, () => jump(r.exitId, true, r.family)), { disabled: !r.canAfford || locked, note: amounts({ fuel: -r.cost.fuel, oxygen: -r.cost.oxygen, food: -r.cost.food }) }),
       ])),
     ]);
   }
@@ -581,7 +609,7 @@ export function render(gs, stage, root) {
     const p = gs.previewJump(target.id, { viaWormhole: true });
     return el('div', { className: 'wormhole-row' }, [
       el('div', {}, [el('b', { text: 'Wormhole' }), para(`Comes out ${p.distance.toFixed(0)} ly away, at ${target.name}.`, 'dim')]),
-      button('Cross', () => jump(target.id, true), { disabled: !p.canAfford || locked, note: amounts({ fuel: -p.cost.fuel }) }),
+      button('Cross', () => tryJump(p.cost, () => jump(target.id, true)), { disabled: !p.canAfford || locked, note: amounts({ fuel: -p.cost.fuel, oxygen: -p.cost.oxygen, food: -p.cost.food }) }),
     ]);
   }
 

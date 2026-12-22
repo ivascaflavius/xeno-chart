@@ -22,8 +22,8 @@ void main(){ vUv=aPos; vec2 px=uCenter+aPos*uSize; gl_Position=vec4(px.x/uView.x
 
 export const PLANET_FS = `${NOISE}
 varying vec2 vUv;
-uniform float uExtent,uPx,uTime,uSeed,uKind,uSea,uCloud,uAtm,uRing,uTilt,uReveal,uCity,uGrain;
-uniform vec3 uA,uB,uC,uAtmCol,uLight,uGlow;
+uniform float uExtent,uPx,uTime,uSeed,uKind,uSea,uCloud,uAtm,uRing,uTilt,uReveal,uCity,uGrain,uLife,uMoonR;
+uniform vec3 uA,uB,uC,uAtmCol,uLight,uGlow,uLifeCol,uMoon;
 vec3 surf; float emit; vec3 emitCol; float gloss;
 
 float craters(vec3 p,float f){
@@ -89,6 +89,12 @@ void main(){
     vec3 s=n; s.xy=rot(uTilt)*s.xy; s.xz=rot(uTime*.045+uSeed)*s.xz;
     float h=height(s);
     surface(s,h);
+    float bloomed=0.;
+    if(uLife>.01){                                // what lives here, seen from orbit: a stain by day, a glow by night
+      float patchy=fbm3(s*4.2+uSeed*1.7); float vein=1.-abs(2.*fbm3(s*9.+uSeed+patchy*2.)-1.);
+      bloomed=smoothstep(.62-.22*uLife,.8-.18*uLife,patchy)*(.45+.55*smoothstep(.55,.95,vein))*(1.-.6*step(.5,uKind)*step(uKind,1.5));
+      surf=mix(surf,uLifeCol*(.35+.4*vein),bloomed*(.3+.35*uLife));
+    }
     vec3 nn=n;
     if(uKind<2.5||uKind>3.5){                     // relief from the height field
       float e=.012; vec3 tx=normalize(vec3(n.z,0.,-n.x)); vec3 ty=cross(n,tx);
@@ -107,6 +113,7 @@ void main(){
     }
     float night=uCity>1.5?1.:(uCity>.5||(uKind>2.5&&uKind<3.5)?smoothstep(.12,-.12,geo):1.);
     c+=emitCol*emit*night*1.25;
+    c+=uLifeCol*bloomed*uLife*smoothstep(.22,-.2,geo)*(.55+.2*sin(uTime*.7+s.x*7.+s.y*5.));
     if(uAtm>.6&&uKind>1.5&&uKind<2.5){            // aurora rings round the poles, seen on the dark side
       float band=smoothstep(.09,0.,abs(abs(s.y)-.88));
       float curtain=.4+.6*fbm3(vec3(atan(s.z,s.x)*3.,s.y*6.,uTime*.25+uSeed));
@@ -115,6 +122,10 @@ void main(){
     float fres=pow(1.-n.z,2.6);
     c+=uAtmCol*uAtm*fres*smoothstep(-.3,.5,geo)*.7;
     c*=mix(1.,.72,pow(1.-n.z,1.5)*(1.-uAtm));
+    if(uMoonR>0.){                                // a moon between here and the star: a small round eclipse
+      vec3 v=uMoon-n; float t=dot(v,L); float off=length(v-L*t);
+      c*=1.-.86*step(0.,t)*smoothstep(uMoonR*1.35,uMoonR*.7,off)*smoothstep(-.1,.1,geo);
+    }
     if(uRing>.5){                                 // shadow the ring throws on the cloud tops
       vec3 rn=normalize(vec3(sin(uTilt)*.95,.95*cos(uTilt),.33)); float t=-dot(n,rn)/dot(L,rn);
       float rr=length(n+L*t); if(t>0.&&rr>1.35&&rr<2.2) c*=.55;

@@ -39,8 +39,8 @@ function deriveGenesisMarkerId(baseSeedInt, planetId) {
 /**
  * Roll for a biosignature on a planet. Pure function of (baseSeedInt, planetId).
  * Returns null (no life) or a life record. `intelligent` stage carries an
- * additional tech-tier + first-contact encounter roll (§3, Phase 3).
- * `inHabitableZone` biases whether life shows up at all (§6/§7 polish); a
+ * additional tech-tier + first-contact encounter roll.
+ * `inHabitableZone` biases whether life shows up at all; a
  * planet without `hasSurfaceWater` can still host microbial/simple life but
  * never gets clamped up to complex/intelligent.
  */

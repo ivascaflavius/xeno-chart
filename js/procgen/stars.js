@@ -12,8 +12,8 @@ const COMPANION_CLASSES = STAR_CLASSES.filter((c) => MAIN_SEQUENCE_KEYS.has(c.ke
 
 /**
  * Generate the star for a system. Pure function of (baseSeedInt, systemId).
- * `forceStable` is used for the guaranteed-safe starting system (§2a).
- * `young` (§15a) is a visual modifier on youngEligible classes only — a young
+ * `forceStable` is used for the guaranteed-safe starting system.
+ * `young` is a visual modifier on youngEligible classes only — a young
  * neutron star/black hole/magnetar/giant doesn't make physical sense, so it's
  * composed onto the class art rather than being its own class.
  */

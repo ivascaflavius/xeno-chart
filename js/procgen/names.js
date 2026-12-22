@@ -35,7 +35,7 @@ export function generateSpeciesName(baseSeedInt, id) {
 }
 
 /**
- * Deterministic clade name for a genesis lineage (§3, §11, Phase 3), e.g.
+ * Deterministic clade name for a genesis lineage, e.g.
  * "Clade Nebulon IV". One name per genesisMarkerId, so every life discovery
  * sharing an origin point shows the same clade in the lineage-web codex view.
  */
@@ -52,7 +52,7 @@ export function generateShipName(baseSeedInt) {
   return `${rng.pick(SHIP_NAME_ADJECTIVES)} ${rng.pick(SHIP_NAME_NOUNS)}`;
 }
 
-/** Deterministic catalog-style system name, e.g. "Kepler-437" (§7) — flavor on top of the star's class label, not a replacement for it. */
+/** Deterministic catalog-style system name, e.g. "Kepler-437" — flavor on top of the star's class label, not a replacement for it. */
 export function generateSystemName(baseSeedInt, systemId) {
   const rng = rngFor(baseSeedInt, systemId, 'systemName');
   const root = rng.pick(STAR_SYSTEM_ROOTS);

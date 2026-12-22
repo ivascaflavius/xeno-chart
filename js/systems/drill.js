@@ -4,6 +4,8 @@ import {
 import { capFor, getAmount, addAmount } from './resources.js';
 import { hasUpgrade } from './upgrades.js';
 import { hasPerk } from './perks.js';
+import { hasTwist } from './setup.js';
+import { RICH_VEIN_CHANCE, RICH_EXTRA_RISK } from '../data/twists.js';
 import { rngFor } from '../procgen/prng.js';
 
 // Push-your-luck drilling. Passes fill a hopper; nothing is yours until you
@@ -22,9 +24,9 @@ export function remainingMinerals(save, planet) {
 }
 
 /** The pass on which this site hits a rich vein, or null. Known only once you are down there. */
-export function veinPass(baseSeedInt, planetId) {
+export function veinPass(baseSeedInt, planetId, chance = VEIN_CHANCE) {
   const rng = rngFor(baseSeedInt, planetId, 'vein');
-  return rng.chance(VEIN_CHANCE) ? rng.int(2, 4) : null;
+  return rng.chance(chance) ? rng.int(2, 4) : null;
 }
 
 /** What the next pass would do. `blocked` is a plain-language reason, or null. */
@@ -35,7 +37,8 @@ export function previewPass(save, planet, { gentle = false, seed = null } = {}) 
   const left = remainingMinerals(save, planet);
   const systemId = planet.id.split(':p')[0];
   const bonus = save.scanQuality[systemId] === 'clean' ? CLEAN_SCAN_YIELD_BONUS : 1;
-  const vein = seed !== null && save.rules >= 4 && !!active && veinPass(seed, planet.id) === pass;
+  const rich = hasTwist(save, 'rich-ground');
+  const vein = seed !== null && save.rules >= 4 && !!active && veinPass(seed, planet.id, rich ? RICH_VEIN_CHANCE : VEIN_CHANCE) === pass;
   const target = DRILL_YIELD[Math.min(pass, DRILL_YIELD.length - 1)] * bonus * (vein ? VEIN_YIELD : 1);
   const totalLeft = Object.values(left).reduce((a, b) => a + b, 0);
 
@@ -46,7 +49,7 @@ export function previewPass(save, planet, { gentle = false, seed = null } = {}) 
     if (g > 0.05) gain[m] = g;
   }
   // The first system's ground is soft: three safe passes while the player learns the gamble.
-  const risk = gentle && pass < 3 ? 0 : (DRILL_RISK[Math.min(pass, DRILL_RISK.length - 1)] + (vein ? VEIN_EXTRA_RISK : 0)) * (hasUpgrade(save, 'diamond-bit') ? 0.6 : 1) * (hasPerk(save, 'silicon') ? 0.75 : 1);
+  const risk = gentle && pass < 3 ? 0 : (DRILL_RISK[Math.min(pass, DRILL_RISK.length - 1)] + (vein ? VEIN_EXTRA_RISK : 0) + (rich && pass ? RICH_EXTRA_RISK : 0)) * (hasUpgrade(save, 'diamond-bit') ? 0.6 : 1) * (hasPerk(save, 'silicon') ? 0.75 : 1);
 
   let blocked = null;
   if (save.sealedSites[planet.id] === 'collapsed') blocked = 'That site is closed after the accident.';

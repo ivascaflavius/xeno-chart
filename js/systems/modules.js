@@ -6,7 +6,7 @@ const REACTOR_FUEL_FLOOR = 10;
 const REACTOR_EMERGENCY_CHARGE = 10;
 const MODULE_ORDER = ['refinery', 'electrolysis', 'hydroponics', 'reactor'];
 
-/** A hostile intelligent-life encounter (§3, Phase 3) disables one module for a set number of cycles. */
+/** A hostile intelligent-life encounter disables one module for a set number of cycles. */
 export function disableModule(save, key) {
   save.moduleDisabled = { key, cyclesLeft: HOSTILE_MODULE_DISABLE_CYCLES };
 }

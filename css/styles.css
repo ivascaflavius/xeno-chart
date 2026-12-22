@@ -312,6 +312,12 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .title-actions .btn-label { white-space: nowrap; }
 .title-actions .btn-head { flex: none; }
 .title-actions .btn-note { display: block; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dated { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
+.dated .btn { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 58px; padding-inline: .8rem; }
+.dated .btn-note { max-width: 100%; font-size: .85rem; }
+.choice:disabled { opacity: .5; cursor: not-allowed; }
+.field .label { color: var(--dim); }
+.save-bar { top: calc(120px + var(--safe-t)); bottom: auto; border-color: var(--coral); }
 .title-nav { display: flex; justify-content: space-between; width: min(100%, 21rem); }
 .install-chip { position: absolute; z-index: 1; top: calc(16px + var(--safe-t)); right: 18px; display: flex; align-items: center; height: 44px; border: 1px solid rgba(111, 240, 192, .4); border-radius: 22px; background: rgba(12, 18, 44, .84); }
 .install-chip[hidden], .install-setting[hidden] { display: none; }
@@ -384,6 +390,11 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .toast-line b, .toast-line b + span { display: block; line-height: 1.3; }
 .toast-line b + span { color: var(--dim); font-size: .92rem; }
 .toast-icon { color: var(--brass); }
+/* Several at once: names only, side by side. */
+.toast.several { display: flex; flex-wrap: wrap; justify-content: center; gap: .15rem 1rem; padding: .5rem .9rem; }
+.several .toast-line { gap: .4rem; }
+.several .toast-line b { font-size: .92rem; white-space: nowrap; }
+.several .toast-icon svg { display: block; width: 16px; height: 16px; }
 .rare .toast-icon { color: var(--bio); }
 @keyframes drop { from { opacity: 0; transform: translateY(-14px); } }
 @media (max-width: 859px) { .toasts { top: calc(118px + var(--safe-t)); } }
@@ -471,7 +482,7 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 /* --- Journal --- */
 .voyage { font: 400 1.35rem/1.35 var(--display); max-width: 36em; }
 .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
-.filter { min-height: 38px; padding: 0 .85rem; border: 1px solid var(--hair); border-radius: 19px; color: var(--dim); font-weight: 600; font-size: .9rem; }
+.filter { min-height: 44px; padding: 0 .85rem; border: 1px solid var(--hair); border-radius: 22px; color: var(--dim); font-weight: 600; font-size: .9rem; }
 .filter.on { border-color: var(--brass); color: var(--vellum); background: rgba(227, 179, 91, .14); }
 .voyage-body { position: relative; display: grid; gap: .3rem; padding-left: 26px; }
 .voyage-body::before { content: ""; position: absolute; left: 25px; top: 10px; bottom: 10px; width: 1px; background: linear-gradient(var(--brass), rgba(227, 179, 91, .15)); }
@@ -502,6 +513,9 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 /* --- Hold strip --- */
 .stores { display: grid; gap: .3rem; }
 .hold-strip { display: grid; grid-template-columns: repeat(4, 52px); gap: .35rem; padding: 3px 0; border-radius: 3px; }
+/* Taller to the finger than to the eye. */
+.hold-strip { position: relative; }
+.hold-strip::after { content: ""; position: absolute; inset: -14px 0 -6px; }
 .hold-strip:hover { background: rgba(227, 179, 91, .14); }
 .hold { display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: .25rem; color: var(--res); font-size: .82rem; line-height: 1.1; }
 .hold b { color: var(--vellum); font-weight: 600; font-variant-numeric: tabular-nums; text-shadow: 0 0 5px var(--ink), 0 1px 2px var(--ink); }
@@ -520,16 +534,17 @@ figcaption { font-size: .9rem; line-height: 1.25; }
   .tools .round { border-radius: 0; }
   .tools .round:first-child { border-radius: 22px 0 0 22px; }
   .tools .round:last-child { border-radius: 0 22px 22px 0; }
-  .quest { grid-area: 2 / 2 / 3 / 3; justify-self: end; width: 100%; max-width: 21rem; min-width: 0; min-height: 40px; margin: 0; gap: .5rem; padding: .2rem .7rem; font-size: .88rem; white-space: nowrap; }
+  .quest { grid-area: 2 / 2 / 3 / 3; justify-self: end; width: 100%; max-width: 21rem; min-width: 0; min-height: 44px; margin: 0; gap: .5rem; padding: .2rem .7rem; font-size: .88rem; white-space: nowrap; }
   .quest .short { overflow: hidden; text-overflow: ellipsis; }
   .pips { gap: 4px; }
   .pips i { width: 9px; height: 9px; }
   .side-pips { display: none; }
-  .upgrade-pill { grid-area: 2 / 3 / 3 / 4; min-height: 40px; padding: 0 .65rem; gap: .3rem; font-size: .95rem; }
+  .upgrade-pill { grid-area: 2 / 3 / 3 / 4; min-height: 44px; padding: 0 .65rem; gap: .3rem; font-size: .95rem; }
   .pill-long { display: none; }
   .pill-short { display: inline; }
 }
-@media (max-width: 399px) { .trio .btn-icon { display: none; } .hud { --cell: 40px; --tool: 40px; } .hold { font-size: .76rem; column-gap: .15rem; } .hold i { width: 32px; } .hold .res-badge { --s: 15px !important; } .hold .res-badge svg { width: 10px; height: 10px; } }
+@media (max-width: 399px) { .trio .btn-icon { display: none; } .hud { --cell: 40px; } .hold { font-size: .76rem; column-gap: .15rem; } .hold i { width: 32px; } .hold .res-badge { --s: 15px !important; } .hold .res-badge svg { width: 10px; height: 10px; } }
+@media (max-width: 379px) { .tabs { gap: .9rem; } .tab { font-size: .95rem; } .hud { --cell: 36px; column-gap: .3rem; } }
 @media (max-width: 349px) { .hud { --cell: 36px; --tool: 36px; } .quest .pips { display: none; } }
 /* Fingers pinch. The two buttons that pinching cannot replace stay. */
 @media (pointer: coarse) { .by-mouse { display: none; } }
@@ -567,6 +582,15 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .commission.done { border-color: var(--bio); }
 .commission.failed { border-color: var(--coral); opacity: .75; }
 .commissions .btn { flex-direction: column; align-items: flex-start; gap: .1rem; }
+
+/* --- The player's notes on a star --- */
+.marks { display: flex; gap: .5rem; }
+.mark { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 44px; border: 1px solid var(--hair); border-radius: 3px; color: var(--dim); font-size: .92rem; font-weight: 600; }
+.mark svg { display: block; }
+.mark:hover { color: var(--vellum); }
+.mark.on { color: var(--vellum); border-color: var(--brass); background: rgba(227, 179, 91, .14); }
+.mark.out.on { border-color: var(--coral); background: rgba(255, 122, 102, .13); }
+.statline .amounts { flex-wrap: nowrap; }
 
 /* --- Guided flight --- */
 .coach { display: grid; gap: .45rem; margin: -.2rem -.25rem 0; padding: .8rem .9rem; background: linear-gradient(160deg, rgba(111, 240, 192, .17), rgba(111, 240, 192, .06)); border: 1px solid rgba(111, 240, 192, .4); border-radius: 3px; }
@@ -645,6 +669,14 @@ figcaption { font-size: .9rem; line-height: 1.25; }
   .dock-body { overflow: visible; flex: none; }
 }
 .zoom.cramped { display: none; }
+@media (max-height: 480px) and (min-width: 600px) {
+  /* The card is only 310px wide here, so the first action gets a row of its own. */
+  .trio { flex-wrap: wrap; }
+  .trio > .btn.wide { flex: 1 1 100%; }
+  /* The map runs under the gauges, so they need something behind them. */
+  .hud { top: 8px; }
+  .stores { padding: 4px 6px 2px; background: rgba(12, 18, 44, .72); border-radius: 6px; }
+}
 
 /* --- Buttons that list what they cost and bring in ---
    Label on the first line, amounts together on the second. Used whenever there

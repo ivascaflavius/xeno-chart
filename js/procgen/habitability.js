@@ -1,4 +1,4 @@
-// Habitable-zone heuristic (§6, §7, polish rounds 5-6). The data model has
+// Habitable-zone heuristic. The data model has
 // no real orbital-distance value (planets only have a generation `index`),
 // so this treats index as a stand-in for "closer to/further from the star."
 //
@@ -38,7 +38,7 @@ export function isInHabitableZone(index, count, starClassKey) {
   return index >= lo && index <= hi;
 }
 
-/** Coarse orbital zone ('inner' | 'habitable' | 'outer') an index falls into — drives which planet classes can generate there (§7 polish). */
+/** Coarse orbital zone ('inner' | 'habitable' | 'outer') an index falls into — drives which planet classes can generate there. */
 export function zoneForIndex(index, count, starClassKey) {
   const { lo, hi } = habitableIndexRange(count, starClassKey);
   if (index < lo) return 'inner';

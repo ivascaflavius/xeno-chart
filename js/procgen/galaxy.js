@@ -17,7 +17,7 @@ import { originIdFor, originFamilyAt } from './origins.js';
 
 // The galaxy is a sparse infinite grid: each grid cell either has exactly one
 // system or none, decided by a per-cell density roll. Systems are generated
-// lazily, on demand, from (baseSeedInt, systemId) alone — see §3a / §7.
+// lazily, on demand, from (baseSeedInt, systemId) alone — nothing is stored.
 
 export function systemIdFromCell(gx, gy) {
   return `${gx},${gy}`;
@@ -138,13 +138,13 @@ function findNearestExistingSystem(baseSeedInt, startSystemId, targetGx, targetG
 // Memoizes getBucketWormholePair — pure w.r.t. its inputs (always the same
 // answer for a given seed+bucket), just expensive to recompute. Without this,
 // every visible starmap marker would redo an up-to-81-cell search on every
-// redraw during a pan gesture (§7 mobile-performance risk).
+// redraw during a pan gesture.
 const wormholeBucketCache = new Map();
 onShapeChange(() => wormholeBucketCache.clear());
 
 /**
  * Wormholes are paired per coarse bucket rather than per-system, so both
- * endpoints agree without any non-local bookkeeping (§3, §2): a bucket either
+ * endpoints agree without any non-local bookkeeping: a bucket either
  * has a pair or it doesn't, and asking either endpoint's system for its
  * wormhole yields the same answer, purely as a function of (seed, bucket).
  * Endpoint snapping is bounded to the bucket's own cells so a snap can never
@@ -196,7 +196,7 @@ export function getWormholeDestination(baseSeedInt, systemId) {
   return null;
 }
 
-/** One of 0-1 hazard flags (§10) — never on the guaranteed-safe starting system. */
+/** One of 0-1 hazard flags — never on the guaranteed-safe starting system. */
 function rollHazard(baseSeedInt, systemId, isStartSystem) {
   if (isStartSystem) return null;
   const rng = rngFor(baseSeedInt, systemId, 'hazard');

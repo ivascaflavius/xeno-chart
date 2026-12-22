@@ -11,9 +11,9 @@ import { generateGalaxyName, generateShipName, planetDesignation } from '../proc
 import {
   BASE_SENSOR_RANGE_LY, STARTING_RESOURCES, STARTING_BUFFERS, LONG_RANGE_SCAN_CHARGE_COST,
   CLOSE_RANGE_SCAN_CHARGE_COST, STAR_CLASSES, PLANET_CLASSES, ACHIEVEMENTS, MODULES, SAVE_SLOT_COUNT,
-  DISTRESS_BEACON_MAX_USES, DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, DRILL_OXYGEN_DRAW,
+  DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, DRILL_OXYGEN_DRAW,
   BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST, PULSAR_FIX_MAX, FILL_MAX_RISK, FILL_OXYGEN_FLOOR, FILL_MIN_HAUL,
-  SCAN_GOOD_MATCH, SCAN_CLEAN_MATCH, CLEAN_SCAN_CHARGE_REFUND, AUTO_TUNE_EXTRA_CHARGE, CLEAN_SCAN_HYDROGEN, LIFE_FAMILIES,
+  SCAN_GOOD_MATCH, SCAN_CLEAN_MATCH, CLEAN_SCAN_CHARGE_REFUND, AUTO_TUNE_EXTRA_CHARGE, CLEAN_SCAN_HYDROGEN, LIFE_FAMILIES, STANDARD_SPARES,
 } from '../data/constants.js';
 import {
   trySpend, addAmount, getAmount, updateLifeSupport, capFor,
@@ -21,7 +21,7 @@ import {
 import { runModules, disableModule } from '../systems/modules.js';
 import {
   computeJumpCost, computeWormholeJumpCost, canAffordJump, performJump, updateStranded,
-  sendDistressBeacon, effectiveSensorRange, wormholeKnown,
+  sendDistressBeacon, effectiveSensorRange, wormholeKnown, beaconMax,
 } from '../systems/travel.js';
 import { closeScanChargeMultiplier } from '../systems/hazards.js';
 import {
@@ -32,7 +32,10 @@ import { rollEvent, resolveChoice, eventById } from '../systems/events.js';
 import {
   originProgress, score, isFound, genomeAge, deduces, originsFound, allFound, allProgress,
 } from '../systems/origin.js';
-import { cluesFor } from '../systems/clues.js';
+import { cluesFor, SIGNS_OF_LIFE } from '../systems/clues.js';
+import { hasTrait, hasTwist } from '../systems/setup.js';
+import { dailyOf, weeklyOf, weeklyTwist, streakOf, dayId } from '../systems/calendar.js';
+import { OLD_CHARTS_LY, OLD_CHARTS_FUEL } from '../data/twists.js';
 import {
   commissionOffer, canTakeCommission, updateCommission, commissionDef,
 } from '../systems/commissions.js';
@@ -66,7 +69,8 @@ export class GameState {
     this.view = 'galaxy';
     this.selectedSystemId = null;
     this.selectedPlanetId = null;
-    this.listeners = { screen: [], change: [], celebrate: [], warning: [], settings: [] };
+    this.unsaved = false; // the last save did not go through
+    this.listeners = { screen: [], change: [], celebrate: [], warning: [], settings: [], saved: [] };
   }
 
   on(type, fn) { this.listeners[type].push(fn); }
@@ -101,7 +105,11 @@ export class GameState {
   // --- Saves ---
 
   persistSave() {
-    if (this.save) saveManager.writeSave(this.currentSlot, this.save);
+    if (!this.save) return;
+    const failed = !saveManager.writeSave(this.currentSlot, this.save);
+    if (failed === this.unsaved) return;
+    this.unsaved = failed;
+    this.emit('saved', !failed);
   }
 
   persistGlobal() {
@@ -133,16 +141,20 @@ export class GameState {
   }
 
   startNewExpedition({
-    seedInput, difficulty = 'expedition', shipName, hullColor = 'default', shipClass = 'standard', slot, dailyDate = null, tutorial = false,
+    seedInput, difficulty = 'expedition', shipName, hullColor = 'default', shipClass = 'standard', slot, twist = null, tutorial = false,
   }) {
     const seed = String(seedInput ?? '').trim() || String(Math.floor(Math.random() * 1e9));
     const baseSeedInt = seedToInt(seed);
     setGalaxyModel(baseSeedInt, 'spiral');
     const startId = getStartSystemId(baseSeedInt);
     const save = createEmptySave();
+    const dailyDate = dailyOf(seed);
+    const weekId = weeklyOf(seed);
     Object.assign(save, {
       seed,
       dailyDate,
+      weekId,
+      twist: weekId ? weeklyTwist(seed) : dailyDate ? null : twist,
       difficulty,
       hullColor,
       shipClass,
@@ -153,7 +165,8 @@ export class GameState {
       buffers: { ...STARTING_BUFFERS },
       sensorRange: BASE_SENSOR_RANGE_LY,
     });
-    if (tutorial || (!this.global.tutorialDone && !this.global.runsStarted && !dailyDate)) save.tutorial = { seen: {} };
+    this.outfit(save, baseSeedInt, startId);
+    if (tutorial || (!this.global.tutorialDone && !this.global.runsStarted && !dailyDate && !weekId)) save.tutorial = { seen: {} };
     save.position.systemId = startId;
     save.stats.systemsVisited = [startId];
     save.discoveries[startId] = { tier: 'long' };
@@ -167,6 +180,19 @@ export class GameState {
     this.view = 'galaxy';
     this.selectedSystemId = null;
     this.show('FLIGHT', { justLaunched: true });
+  }
+
+  /** What the ship and the condition change before the first action. */
+  outfit(save, baseSeedInt, startId) {
+    if (hasTrait(save, 'spares')) save.buffers = { ...save.buffers, ...STANDARD_SPARES };
+    if (hasTwist(save, 'old-charts')) {
+      const { pos } = getSystem(baseSeedInt, startId);
+      for (const s of getSystemsInRadius(baseSeedInt, pos, OLD_CHARTS_LY)) save.discoveries[s.id] = { tier: 'long' };
+      save.scanHistory.push({ x: pos.x, y: pos.y, range: OLD_CHARTS_LY });
+      save.resources.fuel = OLD_CHARTS_FUEL;
+    }
+    for (const k of Object.keys(save.resources)) save.resources[k] = Math.min(save.resources[k], capFor(save, k));
+    save.stats.minOxygen = save.resources.oxygen;
   }
 
   loadExpedition(slot) {
@@ -212,7 +238,17 @@ export class GameState {
 
   /** What a survey picked up about a star, or nothing before it is surveyed. */
   clues(systemId) {
-    return this.save.discoveries[systemId] ? cluesFor(this.baseSeedInt, getSystem(this.baseSeedInt, systemId)) : [];
+    if (!this.save.discoveries[systemId]) return [];
+    const all = cluesFor(this.baseSeedInt, getSystem(this.baseSeedInt, systemId));
+    return hasTwist(this.save, 'quiet-sky') ? all.filter((c) => !SIGNS_OF_LIFE.includes(c)) : all;
+  }
+
+  /** The player's own note on a star: 'pin', 'out', or nothing. Setting the same one again clears it. */
+  mark(systemId, kind) {
+    const { marks } = this.save;
+    if (marks[systemId] === kind) delete marks[systemId]; else marks[systemId] = kind;
+    this.persistSave();
+    this.emit('change');
   }
 
   /** Systems in survey range that are not on the chart yet. */
@@ -304,7 +340,7 @@ export class GameState {
     this.celebrate(settled === 'done' ? 'notable' : 'minor', { title: settled === 'done' ? 'Commission complete' : 'Commission lost', body: def.label, iconName: settled === 'done' ? 'check' : 'distress' });
   }
 
-  commissionOffer() { return canTakeCommission(this.save) ? commissionOffer(this.baseSeedInt) : []; }
+  commissionOffer() { return canTakeCommission(this.save) ? commissionOffer(this.baseSeedInt, this.beaconMax() ? [] : ['no-beacons']) : []; }
 
   takeCommission(key) {
     if (!this.commissionOffer().some((c) => c.key === key)) return { ok: false };
@@ -323,7 +359,7 @@ export class GameState {
     });
     this.global.runs.splice(0, this.global.runs.length - 60);
     this.persistGlobal();
-    this.recordDaily();
+    this.recordDated();
     this.updateLifetime();
     this.persistSave();
     this.show('GAME_OVER', { justEnded: true });
@@ -333,15 +369,22 @@ export class GameState {
     if (mergeLifetime(this.global, this.save, this.baseSeedInt)) this.persistGlobal();
   }
 
-  recordDaily() {
+  /** Keeps the best result for a daily map or a weekly galaxy. */
+  recordDated() {
     const { save, global } = this;
-    if (!save.dailyDate) return;
+    const [book, key] = save.dailyDate ? [global.daily, save.dailyDate] : [global.weekly, save.weekId];
+    if (!key) return;
     const result = { score: score(save), origin: save.originFound, jumps: save.stats.jumpsMade };
-    const best = global.daily[save.dailyDate];
-    if (!best || result.score > best.score) global.daily[save.dailyDate] = result;
+    if (!book[key] || result.score > book[key].score) book[key] = result;
+    // A streak counts days played on the day, not old maps caught up on later.
+    if (save.dailyDate === dayId()) global.playedOn[save.dailyDate] = true;
     this.persistGlobal();
-    this.unlockAchievement('daily-run');
+    this.unlockAchievement(save.dailyDate ? 'daily-run' : 'weekly-run');
+    if (this.streak() >= 3) this.unlockAchievement('streak');
   }
+
+  /** Days in a row with a finished daily map. */
+  streak() { return streakOf(this.global.playedOn); }
 
   /** True when no action could change anything: can't jump, survey, drill, refine or call for help. */
   isDeadlocked() {
@@ -358,7 +401,7 @@ export class GameState {
     return true;
   }
 
-  beaconMax() { return DISTRESS_BEACON_MAX_USES; }
+  beaconMax() { return beaconMax(this.save); }
 
   // --- Actions ---
 
@@ -368,15 +411,16 @@ export class GameState {
     if (fresh.length === 0 || !trySpend(this.save, 'charge', LONG_RANGE_SCAN_CHARGE_COST)) return { ok: false };
     const { pos } = this.currentSystem();
     const range = this.sensorRange();
-    this.chart(fresh, pos, range);
+    this.chart(fresh, pos, range, hasTrait(this.save, 'far-sight'));
     this.log('scan-long', `Surveyed ${range.toFixed(0)} ly and charted ${fresh.length} system${fresh.length === 1 ? '' : 's'}`, 'scan');
     this.advanceCycle();
     return { ok: true, ids: fresh.map((s) => s.id), range };
   }
 
-  chart(stubs, pos, range) {
+  /** `far` marks a survey that also counted planets further out: see planetsCounted(). */
+  chart(stubs, pos, range, far = false) {
     for (const s of stubs) if (!this.save.discoveries[s.id]) this.save.discoveries[s.id] = { tier: 'long' };
-    this.save.scanHistory.push({ x: pos.x, y: pos.y, range });
+    this.save.scanHistory.push({ x: pos.x, y: pos.y, range, ...(far ? { far: true } : {}) });
     if (Object.keys(this.save.discoveries).length >= 10) this.unlockAchievement('ten-systems-mapped');
   }
 
@@ -493,12 +537,7 @@ export class GameState {
   planFill() {
     const { save } = this;
     if (save.drill || !this.isScanned()) return null;
-    const {
-      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled,
-    } = save;
-    const sim = JSON.parse(JSON.stringify({
-      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled, drill: null,
-    }));
+    const sim = JSON.parse(JSON.stringify(this.runningParts()));
     const { planets } = this.currentSystem();
     const sites = [];
     const gain = {};
@@ -620,11 +659,13 @@ export class GameState {
     return { ok: true };
   }
 
-  canRepair() { return this.save.rules >= 4 && !!this.save.moduleDisabled && getAmount(this.save, 'hydrogen') >= REPAIR_HYDROGEN_COST; }
+  repairCost() { return hasTrait(this.save, 'spares') ? 0 : REPAIR_HYDROGEN_COST; }
+
+  canRepair() { return this.save.rules >= 4 && !!this.save.moduleDisabled && getAmount(this.save, 'hydrogen') >= this.repairCost(); }
 
   repairModule() {
     if (!this.canRepair()) return { ok: false };
-    trySpend(this.save, 'hydrogen', REPAIR_HYDROGEN_COST);
+    trySpend(this.save, 'hydrogen', this.repairCost());
     this.log('upgrade', `Repaired the ${MODULES[this.save.moduleDisabled.key].label.toLowerCase()}`, 'settings');
     this.save.moduleDisabled = null;
     this.settle({ lifeSupport: false });
@@ -712,9 +753,40 @@ export class GameState {
     const distance = distanceLy(from.pos, target.pos);
     const cost = viaWormhole
       ? computeWormholeJumpCost(this.save, target.hazard)
-      : computeJumpCost(this.save, distance, target.hazard, from.star);
-    return { distance, cost, canAfford: canAffordJump(this.save, cost), fuelAfter: getAmount(this.save, 'fuel') - cost.fuel };
+      : computeJumpCost(this.save, distance, target.hazard, from.star, distanceLy(target.pos, this.homePos()));
+    const after = Object.fromEntries(['fuel', 'oxygen', 'food'].map((k) => [k, Math.max(0, getAmount(this.save, k) - cost[k])]));
+    return {
+      distance, cost, canAfford: canAffordJump(this.save, cost), after, fuelAfter: getAmount(this.save, 'fuel') - cost.fuel,
+    };
   }
+
+  /** What the tanks hold on arrival, once the modules have had their cycle. */
+  arrivalAfter(cost) {
+    const sim = JSON.parse(JSON.stringify(this.runningParts()));
+    for (const k of ['fuel', 'oxygen', 'food']) addAmount(sim, k, -cost[k]);
+    runModules(sim, 1);
+    return { fuel: sim.resources.fuel, oxygen: sim.resources.oxygen, food: sim.resources.food };
+  }
+
+  /** How much of a jump's oxygen is only for being far from home. */
+  farCost(targetId) {
+    const { pos, hazard } = getSystem(this.baseSeedInt, targetId);
+    const ly = distanceLy(this.currentSystem().pos, pos);
+    return this.previewJump(targetId).cost.oxygen - computeJumpCost(this.save, ly, hazard).oxygen;
+  }
+
+  /** The parts of a save that modules and drills work on, for trying things out on a copy. */
+  runningParts() {
+    const {
+      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled, shipClass, twist,
+    } = this.save;
+    return {
+      upgrades, resources, buffers, mineralDepletion, sealedSites, scanQuality, rules, originFound, originsFound, moduleDisabled, shipClass, twist, drill: null,
+    };
+  }
+
+  /** Where this run set out from. */
+  homePos() { return getSystem(this.baseSeedInt, this.save.stats.systemsVisited[0]).pos; }
 
   /** The old roads open from here: [{ family, exitId, cost, canAfford, distance }]. */
   roads() { return roadsFrom(this.save, this.baseSeedInt, this.currentSystem()).map((r) => ({ ...r, ...this.previewJump(r.exitId, { viaWormhole: true }) })); }

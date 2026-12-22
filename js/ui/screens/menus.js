@@ -4,7 +4,7 @@ import {
   page, button, iconOnly, para, choices, confirm, dialog, liveCanvas, fact, copyText, tabs,
 } from '../components/kit.js';
 import {
-  SAVE_SLOT_COUNT, HULL_COLORS, SHIP_CLASSES, LIFE_SUPPORT_COUNTDOWN_CYCLES, LIFE_FAMILIES,
+  SAVE_SLOT_COUNT, HULL_COLORS, SHIP_CLASSES, LIFE_SUPPORT_COUNTDOWN_CYCLES, LIFE_FAMILIES, ACHIEVEMENTS,
 } from '../../data/constants.js';
 import * as saveManager from '../../save/saveManager.js';
 import { isSupported as hapticsSupported } from '../../audio/hapticsManager.js';
@@ -16,6 +16,11 @@ import { getSystem, distanceLy } from '../../procgen/galaxy.js';
 import { journalList, codexItems } from './logs.js';
 import { sharePicture } from '../../render/finaleArt.js';
 import { commissionDef } from '../../systems/commissions.js';
+import { twistDef } from '../../systems/setup.js';
+import {
+  dayId, weekId, weeklyTwist, weeklyOf,
+} from '../../systems/calendar.js';
+import { TWISTS } from '../../data/twists.js';
 import { pastRuns } from '../charts.js';
 import { routeMap } from '../routeMap.js';
 import {
@@ -23,27 +28,24 @@ import {
 } from '../../pwa.js';
 import { icon } from '../components/icons.js';
 
-const DAILY = /^daily-(\d{4}-\d{2}-\d{2})$/;
-export const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'long' });
 const sharedSeed = () => new URLSearchParams(window.location.search).get('seed')?.trim().slice(0, 60) || null;
-const linkFor = (seed) => `${window.location.origin}${window.location.pathname}?seed=${encodeURIComponent(seed)}`;
+const sharedTwist = () => twistDef(new URLSearchParams(window.location.search).get('twist'))?.key || null;
+/** A link to the same map under the same condition. A weekly seed carries its own. */
+const linkFor = ({ seed, twist }) => `${window.location.origin}${window.location.pathname}?seed=${encodeURIComponent(seed)}${twist && !weeklyOf(seed) ? `&twist=${twist}` : ''}`;
+const weekNumber = (id) => Number(id.slice(-2));
 const randomSeed = () => String(Math.floor(Math.random() * 1e9));
 
 /** Starts right away when a slot is free, otherwise asks which run to replace. */
 export function launch(gs, options) {
   const slot = gs.firstEmptySlot();
-  const dailyDate = DAILY.exec(options.seedInput || '')?.[1] || null;
-  if (slot !== null) { gs.startNewExpedition({ ...options, dailyDate, slot }); return; }
+  if (slot !== null) { gs.startNewExpedition({ ...options, slot }); return; }
   dialog((close) => [
     el('h2', { text: 'All three slots are in use' }),
     para('Choose an expedition to replace. It cannot be recovered afterwards.'),
     el('div', { className: 'event-choices' }, Array.from({ length: SAVE_SLOT_COUNT }, (_, i) => {
       const s = gs.peekSave(i);
-      return button(s.galaxyName, () => { close(); gs.startNewExpedition({ ...options, dailyDate, slot: i }); }, {
+      return button(s.galaxyName, () => { close(); gs.startNewExpedition({ ...options, slot: i }); }, {
         kind: 'danger', note: `${s.stats.systemsVisited.length} system${s.stats.systemsVisited.length === 1 ? '' : 's'}${s.gameOver ? ', ended' : ''}`,
       });
     })),
@@ -79,17 +81,37 @@ const installSetting = () => whileInstallable('install-setting', (way) => (!way 
     : button('Install Xeno-Voyage', () => (way === 'prompt' ? install() : installSteps()), { iconName: 'importIcon', note: 'full screen, plays offline' }),
 ]));
 
+/** What this week is about, before it takes a save slot. */
+const weeklyDialog = (gs, week, twist, best) => dialog((close) => [
+  el('h2', { text: `Week ${weekNumber(week)}: ${twist.label.toLowerCase()}` }),
+  para(twist.text),
+  para(`One galaxy, the same for everyone until Monday.${twist.bonus ? ` Reaching the Origin is worth ${twist.bonus} extra points.` : ''}${best ? ` Your best so far is ${best.score}.` : ''}`, 'dim'),
+  el('div', { className: 'actions' }, [button('Not now', close), button('Launch', () => { close(); launch(gs, { seedInput: `weekly-${week}` }); }, { kind: 'primary', iconName: 'rocket' })]),
+]);
+
+/** The conditions as choices. The ones not earned yet say what earns them. */
+const twistChoices = (gs) => [{ key: '', label: 'None', note: 'The galaxy as it is' }, ...TWISTS.map((t) => {
+  const open = !!gs.global.achievements[t.unlock];
+  return {
+    key: t.key, label: t.label, disabled: !open, note: open ? `${t.text}${t.bonus ? ` +${t.bonus} points for the Origin.` : ''}` : `Earn “${ACHIEVEMENTS.find((a) => a.key === t.unlock).label}” to open it`,
+  };
+})];
+
 export function mainMenu(gs, stage, root) {
   const latest = gs.latestSlot();
   const run = latest === null ? null : gs.peekSave(latest);
   const shared = sharedSeed();
-  const date = today();
+  const date = dayId();
   const best = gs.global.daily[date];
+  const week = weekId();
+  const weekBest = gs.global.weekly[week];
+  const weekTwist = twistDef(weeklyTwist(`weekly-${week}`));
+  const streak = gs.streak();
   const fresh = { seedInput: randomSeed(), slot: null };
   const newRun = () => launch(gs, fresh);
 
   const first = shared
-    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared }), { kind: 'primary big', iconName: 'rocket', note: 'shared map' })
+    ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared, twist: sharedTwist() }), { kind: 'primary big', iconName: 'rocket', note: 'shared map' })
     : run
       ? button('Continue', () => gs.loadExpedition(latest), { kind: 'primary big', iconName: 'resume', note: `${run.shipName}, ${run.galaxyName}` })
       : button('Launch', newRun, { kind: 'primary big', iconName: 'rocket' });
@@ -104,7 +126,10 @@ export function mainMenu(gs, stage, root) {
       first,
       shared && run ? button('Continue', () => gs.loadExpedition(latest), { iconName: 'resume', note: run.galaxyName }) : null,
       shared || run ? button('New expedition', newRun, { iconName: 'rocket' }) : null,
-      button('Daily map', () => launch(gs, { seedInput: `daily-${date}` }), { iconName: 'daily', note: best ? `best ${best.score}` : prettyDate(date) }),
+      el('div', { className: 'dated' }, [
+        button('Daily map', () => launch(gs, { seedInput: `daily-${date}` }), { iconName: 'daily', note: streak > 1 ? `${streak} days in a row` : best ? `best ${best.score}` : prettyDate(date) }),
+        button('Weekly', () => weeklyDialog(gs, week, weekTwist, weekBest), { iconName: 'galaxy', note: weekBest ? `best ${weekBest.score}` : weekTwist.label }),
+      ]),
       button('Custom launch', () => gs.show('NEW_EXPEDITION'), { iconName: 'sliders', note: 'your ship, your seed' }),
     ]),
     el('nav', { className: 'title-nav' }, [
@@ -115,8 +140,9 @@ export function mainMenu(gs, stage, root) {
 
 export function newExpedition(gs, stage, root) {
   const opts = {
-    seedInput: sharedSeed() || randomSeed(), difficulty: 'expedition', shipClass: 'standard', hullColor: 'default',
+    seedInput: sharedSeed() || randomSeed(), difficulty: 'expedition', shipClass: 'standard', hullColor: 'default', twist: sharedTwist() || '',
   };
+  const conditions = twistChoices(gs).map((t) => (t.key === opts.twist ? { ...t, disabled: false } : t));
   const nameFor = () => generateShipName(seedToInt(opts.seedInput || '0'));
   const ship = el('input', { type: 'text', value: nameFor(), maxlength: 30, id: 'ship-name' });
   const galaxy = el('span', { className: 'dim', text: generateGalaxyName(seedToInt(opts.seedInput)) });
@@ -142,13 +168,14 @@ export function newExpedition(gs, stage, root) {
     liveCanvas('ship-art short', (g, w, h, t) => drawShip(g, w / 2, h * 0.44, h * 0.38, { hull: hullHex(opts.hullColor), shipClass: opts.shipClass, thrust: 0.25, t })),
     swatches,
     el('div', { className: 'field' }, [el('label', { for: 'ship-name', text: 'Ship name' }), ship]),
-    choices(SHIP_CLASSES.map((c) => ({ key: c.key, label: c.label.replace('-Focused', ''), note: { standard: 'No strengths, no gaps', scanner: 'Surveys reach 25% further', efficient: 'Jumps use 20% less fuel' }[c.key] })), opts.shipClass, (k) => { opts.shipClass = k; }),
+    choices(SHIP_CLASSES.map((c) => ({ key: c.key, label: c.label, note: c.note })), opts.shipClass, (k) => { opts.shipClass = k; }),
     el('div', { className: 'field' }, [el('label', { for: 'seed', text: 'Seed' }), seed, galaxy]),
     choices([
       { key: 'expedition', label: 'Expedition', note: 'Run out of air or food and it ends' },
       { key: 'relaxed', label: 'Relaxed', note: 'Your ship wears down instead' },
     ], opts.difficulty, (k) => { opts.difficulty = k; }),
-  ], { footer: [button('Launch', () => launch(gs, { ...opts, shipName: ship.value }), { kind: 'primary big', iconName: 'rocket' })] }));
+    el('div', { className: 'field' }, [el('span', { className: 'label', text: 'Condition' }), choices(conditions, opts.twist, (k) => { opts.twist = k; })]),
+  ], { footer: [button('Launch', () => launch(gs, { ...opts, twist: opts.twist || null, shipName: ship.value }), { kind: 'primary big', iconName: 'rocket' })] }));
 }
 
 export function slots(gs, stage, root) {
@@ -206,7 +233,7 @@ export function settings(gs, stage, root) {
       ], global.graphics.mode, (k) => { global.graphics.mode = k; if (k === 'auto') global.graphics.level = null; gs.applyGlobalSettings(); }),
       toggle('Limit to about 60 frames a second', () => global.graphics.cap, (v) => { global.graphics.cap = v; }),
       toggle('Show frame rate', () => global.graphics.fps, (v) => { global.graphics.fps = v; }),
-      para('The limit saves battery on screens that refresh faster than that.', 'dim'),
+      para('The limit saves battery on screens that refresh faster than that. The scene also slows down by itself while you are not touching anything.', 'dim'),
     ]),
     para('Long animations shorten themselves if your device asks for reduced motion.', 'dim'),
     button('Erase everything', () => confirm('Erase everything?', 'Every save, achievement and daily result on this device. This cannot be undone.', 'Erase', () => {
@@ -220,9 +247,10 @@ export function settings(gs, stage, root) {
 }
 
 export function paused(gs, stage, root) {
-  const link = button('Copy link to this map', () => copyText(linkFor(gs.save.seed), link), { iconName: 'copy' });
+  const link = button('Copy link to this map', () => copyText(linkFor(gs.save), link), { iconName: 'copy' });
   root.replaceChildren(page(gs.save.galaxyName, () => gs.back(), [
-    para(`Cycle ${gs.save.cycle}, seed ${gs.save.seed}. Saved after every action.`, 'dim'),
+    para(`Cycle ${gs.save.cycle}, seed ${gs.save.seed}. ${gs.unsaved ? 'Not being saved: this browser has no room for it.' : 'Saved after every action.'}`, gs.unsaved ? 'bad' : 'dim'),
+    gs.save.twist ? para(`${twistDef(gs.save.twist).label}: ${twistDef(gs.save.twist).text}`, 'dim') : null,
     el('div', { className: 'menu-list' }, [
       button('Resume', () => gs.show('FLIGHT'), { kind: 'primary', iconName: 'resume' }),
       button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),
@@ -233,7 +261,7 @@ export function paused(gs, stage, root) {
       gs.save.originFound ? button(allFound(gs.save) ? 'Answer, and go home' : 'Send the map home', () => gs.finishRun(), { iconName: 'lineage' }) : null,
       button('Main menu', () => gs.show('MAIN_MENU'), { iconName: 'home' }),
     ]),
-  ]));
+  ].filter(Boolean)));
 }
 
 const ENDINGS = {
@@ -267,10 +295,11 @@ export function gameOver(gs, stage, root) {
   const total = score(save);
   const daily = save.dailyDate;
   const share = [
-    daily ? `Xeno-Voyage daily, ${prettyDate(daily)}` : `Xeno-Voyage: ${save.galaxyName}`,
+    daily ? `Xeno-Voyage daily, ${prettyDate(daily)}` : save.weekId ? `Xeno-Voyage weekly, week ${weekNumber(save.weekId)}` : `Xeno-Voyage: ${save.galaxyName}`,
+    save.twist ? `Condition: ${twistDef(save.twist).label.toLowerCase()}` : null,
     save.originFound ? `Found the Origin in ${save.stats.originJump ?? save.stats.jumpsMade} jumps${originsFound(save).length > 1 ? `, and ${originsFound(save).length} of 4 in all` : ''}` : `${save.stats.systemsVisited.length} systems, ${q.bearings} bearings`,
-    `Score ${total}`, linkFor(save.seed),
-  ].join('\n');
+    `Score ${total}`, linkFor(save),
+  ].filter(Boolean).join('\n');
   const originSys = getSystem(gs.baseSeedInt, gs.originId());
   const away = distanceLy(gs.currentSystem().pos, originSys.pos);
   const found = ['stellar', 'planetary', 'biological'].reduce((n, t) => n + Object.keys(save.codex[t]).length, 0);
@@ -285,6 +314,8 @@ export function gameOver(gs, stage, root) {
         fact('Distance', `${save.stats.distanceTraveled.toFixed(0)} ly`), fact('Cycles', String(save.cycle)),
       ]),
       save.commission ? para(`Commission: ${commissionDef(save.commission.key).label}. ${{ done: 'Complete, 150 points.', failed: 'Lost along the way.', active: 'Left unfinished.' }[save.commission.state]}`, save.commission.state === 'done' ? 'good' : 'dim') : null,
+      save.twist ? para(`Condition: ${twistDef(save.twist).label}.${save.originFound && twistDef(save.twist).bonus ? ` ${twistDef(save.twist).bonus} points.` : ''}`, 'dim') : null,
+      daily && gs.streak() > 1 ? para(`${gs.streak()} daily maps in a row.`, 'good') : null,
       sideLine(save),
       save.originFound ? null : para(q.pinpointed || q.deduce ? `The Origin was ${away.toFixed(0)} ly away, at ${originSys.name}.` : `You had ${q.count} of ${q.needed} bearings. The Origin is still out there on this seed.`, 'strong'),
       el('figure', { className: 'chart-figure' }, [el('figcaption', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings are systems where you sampled life.' })]), routeMap(save, gs.baseSeedInt, { height: 240 }).node]),
@@ -293,7 +324,7 @@ export function gameOver(gs, stage, root) {
     el('footer', { className: 'page-foot' }, [
       button('New expedition', () => launch(gs, { seedInput: randomSeed() }), { kind: 'primary', iconName: 'rocket' }),
       button('Same map again', () => gs.startNewExpedition({
-        seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
+        seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, twist: save.twist, slot: gs.currentSlot,
       })),
       button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),
       shareBtn, button('Save picture', () => sharePicture(save, getSystem(gs.baseSeedInt, save.stats.systemsVisited[0]).name), { iconName: 'exportIcon' }), button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),

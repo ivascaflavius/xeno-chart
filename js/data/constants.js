@@ -27,7 +27,7 @@ export const LONG_RANGE_SCAN_CHARGE_COST = 3;
 export const CLOSE_RANGE_SCAN_CHARGE_COST = 10;
 
 // A stranded ship can call for emergency fuel up to this many times per
-// expedition (§5) — beyond that, being stranded with no scan/harvest options
+// expedition — beyond that, being stranded with no scan/harvest options
 // left either is a genuine dead end (see gameState.js's isDeadlocked()).
 export const DISTRESS_BEACON_MAX_USES = 3;
 export const DISTRESS_BEACON_FUEL_AMOUNT = 10;
@@ -94,6 +94,14 @@ export const LIFE_SUPPORT_COUNTDOWN_CYCLES = 5;
 // Longer jumps take longer, so they use more air and food on top of the base draw.
 export const JUMP_OXYGEN_PER_LY = 1 / 7;
 export const JUMP_FOOD_PER_LY = 1 / 12;
+// The recyclers were built for home. Every light-year between the ship and the
+// star it set out from makes them work a little less well (rules 5 on), so air
+// is easy at first and has to be planned for near the Origin.
+export const NEAR_HOME_LY = 20; // no difference this close
+export const DEEP_OXYGEN_PER_LY = 1 / 7;
+export const DEEP_FOOD_PER_LY = 1 / 13;
+// Below these the jump button says so before you press it.
+export const THIN_RESERVE = 6;
 // Hydrogen as a last resort: burn it for fuel, or to restart a broken module.
 export const BURN_HYDROGEN_COST = 5;
 export const BURN_HYDROGEN_FUEL = 5;
@@ -106,7 +114,7 @@ export const RELAXED_PENALTY = {
 
 // `short` is a 1-2 word caption for the Codex grid tile (the full `label`,
 // with its parenthetical, is reserved for the hover tooltip). `youngEligible`
-// gates the "young/star-forming" visual modifier (§15a) — only plain
+// gates the "young/star-forming" visual modifier — only plain
 // main-sequence classes make sense as young; an evolved giant or a compact
 // remnant does not, regardless of its `stable` flag (which instead governs
 // whether a class is eligible for the guaranteed-safe starting system and,
@@ -162,24 +170,24 @@ export const STAR_CLASSES = [
   },
 ];
 
-// Chance a stable-class star rolls as "young/star-forming" (§15a) — a visual
+// Chance a stable-class star rolls as "young/star-forming" — a visual
 // modifier layered on top of its class, not a separate class, so it composes
 // with the existing star-class art rather than doubling the class list.
 export const YOUNG_STAR_CHANCE = 0.12;
 
 // Chance any given planet turns out to be a binary pair — two bodies orbiting
 // a shared barycenter at that same orbital slot instead of a single world
-// (§7 polish). Purely cosmetic/flavor like moons: the companion has no
+//. Purely cosmetic/flavor like moons: the companion has no
 // separate minerals or harvesting of its own.
 export const BINARY_PLANET_CHANCE = 0.07;
 
-// `hasSurfaceWater` gates complex/intelligent life (§3, polish round 5) — a
+// `hasSurfaceWater` gates complex/intelligent life — a
 // planet without it can still host microbial/simple life (extremophiles,
 // subsurface chemistry), but never anything more advanced, which needs
 // liquid (or at least frozen) water to reflect on. Only affects that one
 // clamp; it isn't a mineral or a scan-visible stat.
 //
-// `zones` restricts which orbital zone (§6/§7 polish round 6 — see
+// `zones` restricts which orbital zone (see
 // procgen/habitability.js's zoneForIndex) a class can generate in: molten
 // worlds and hot Jupiters belong close to the star, water-bearing worlds in
 // the temperate habitable band, ice/ice-giants out in the cold — a planet is
@@ -236,7 +244,7 @@ export const MOON_COUNT_RANGES = {
   dwarf: [0, 2],
 };
 
-// Habitable-zone life bias (§6, §7, polish round 5) — planets outside the
+// Habitable-zone life bias — planets outside the
 // system's habitable orbital-index band still occasionally have life, but
 // nowhere near as often as those inside it.
 export const HABITABLE_ZONE_LIFE_MULTIPLIER = 1.6;
@@ -282,7 +290,7 @@ export const BIOSIGNATURE_BASE_CHANCE = 0.12;
 // so roughly 1 system in 25 is inhabited (it used to be 1 in 330).
 export const INTELLIGENT_LIFE_CHANCE = 0.24;
 
-// --- Intelligent life & encounters (§3, Phase 3) ---
+// --- Intelligent life & encounters ---
 export const TECH_TIERS = [
   { key: 'pre-industrial', label: 'Pre-industrial', weight: 5 },
   { key: 'industrial', label: 'Industrial', weight: 3 },
@@ -308,7 +316,7 @@ export const GLOBAL_STORAGE_KEY = 'xeno-voyage:global';
 export const STORAGE_NAME = 'xeno-voyage:';
 export const OLD_STORAGE_NAME = 'xeno-chart:';
 
-// --- Wormholes (§3, §2, Phase 2) ---
+// --- Wormholes ---
 // Paired via a coarse bucket grid (see procgen/galaxy.js) rather than a
 // direct per-system roll, so both endpoints agree on each other without any
 // global/non-lazy bookkeeping: a bucket either has a pair or it doesn't, and
@@ -319,7 +327,7 @@ export const WORMHOLE_BUCKET_CELLS = 8;
 export const WORMHOLE_BUCKET_CHANCE = 1;
 export const WORMHOLE_SNAP_SEARCH_RADIUS = 3;
 
-// --- Hazards (§10, Phase 2) ---
+// --- Hazards ---
 export const HAZARD_TYPES = [
   { key: 'solar-flare', label: 'Solar Flare' },
   { key: 'radiation-zone', label: 'Radiation Zone' },
@@ -401,8 +409,8 @@ export const SOLAR_FLARE_SCAN_MULTIPLIER = 0.6;
 export const RADIATION_ZONE_SCAN_CHARGE_MULTIPLIER = 1.75;
 export const ASTEROID_FIELD_FUEL_MULTIPLIER = 1.4;
 
-// --- Achievements (§11, Phase 2) — flat list, no tiers. `tier` drives the
-// celebration rarity (§11a) when the achievement unlocks.
+// --- Achievements — flat list, no tiers. `tier` drives the
+// celebration rarity when the achievement unlocks.
 export const ACHIEVEMENTS = [
   {
     key: 'origin-found', label: 'Where It Began', description: 'Find the Origin of carbon life.', tier: 'landmark', iconName: 'lineage',
@@ -442,6 +450,12 @@ export const ACHIEVEMENTS = [
   },
   {
     key: 'daily-run', label: 'Same Sky', description: 'Finish a daily map.', tier: 'notable', iconName: 'map',
+  },
+  {
+    key: 'streak', label: 'Regular', description: 'Finish the daily map three days in a row.', tier: 'notable', iconName: 'daily',
+  },
+  {
+    key: 'weekly-run', label: 'Under Conditions', description: 'Finish a weekly galaxy.', tier: 'notable', iconName: 'galaxy',
   },
   {
     key: 'first-pulsar', label: 'First Pulsar', description: 'Discover a neutron star.', tier: 'notable', iconName: 'pulsar',
@@ -502,7 +516,7 @@ export const ACHIEVEMENTS = [
   },
 ];
 
-// --- Ship cosmetics (§12, Phase 2) — purely visual, no mechanical effect.
+// --- Ship cosmetics — purely visual, no mechanical effect.
 // All available from the start.
 export const HULL_COLORS = [
   { key: 'default', label: 'Standard Gray', color: '#c7cbd6' },
@@ -512,16 +526,19 @@ export const HULL_COLORS = [
   { key: 'violet', label: 'Wormhole Violet', color: '#b98ce0' },
 ];
 
-// --- Ship classes (§12, Phase 3) — optional starting loadout, purely a
-// mechanical multiplier pair applied at travel/sensor time, no new subsystems.
+// --- Ship classes. Each has a `trait` of its own, read through systems/setup.js,
+// and `caps` that shift what it can carry. Both count from rules 5 on; older runs
+// keep only the multipliers, which `before` describes.
 export const SHIP_CLASSES = [
   {
-    key: 'standard', label: 'Standard', description: 'Balanced, with no strengths and no gaps.', sensorRangeMultiplier: 1, fuelCostMultiplier: 1,
+    key: 'standard', label: 'Standard', trait: 'spares', caps: {}, note: 'Starts with a stocked hold. Repairs are free.', description: 'Sets out with ore, ice and water aboard, and mends its own modules for nothing.', before: 'Balanced, with no strengths and no gaps.', sensorRangeMultiplier: 1, fuelCostMultiplier: 1,
   },
   {
-    key: 'scanner', label: 'Scanner-Focused', description: '+25% sensor range; standard fuel costs.', sensorRangeMultiplier: 1.25, fuelCostMultiplier: 1,
+    key: 'scanner', label: 'Scanner', trait: 'far-sight', caps: { ore: -8, ice: -8, water: -6, hydrogen: -4 }, note: 'Counts planets from afar. Small hold.', description: 'Surveys reach 25% further, and count the planets of every star out to twice that. The hold is small.', before: 'Surveys reach 25% further.', sensorRangeMultiplier: 1.25, fuelCostMultiplier: 1,
   },
   {
-    key: 'efficient', label: 'Fuel-Efficient', description: 'Standard sensor range; -20% jump fuel cost.', sensorRangeMultiplier: 1, fuelCostMultiplier: 0.8,
+    key: 'efficient', label: 'Long-hauler', trait: 'long-legs', caps: { oxygen: -2, food: -2 }, note: 'Long jumps cost no extra. Thin on air.', description: 'Jumps use 20% less fuel, and long ones no longer cost double. Oxygen and food tanks hold 2 less.', before: 'Jumps use 20% less fuel.', sensorRangeMultiplier: 1, fuelCostMultiplier: 0.8,
   },
 ];
+export const STANDARD_SPARES = { ore: 9, ice: 9, water: 6 };
+export const FAR_SIGHT = 2; // how many times survey range the scanner ship can count planets

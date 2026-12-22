@@ -8,7 +8,9 @@ import {
   JUMP_FOOD_PER_LY,
   WORMHOLE_FLAT_FUEL_COST,
   RELAXED_PENALTY,
-  SHIP_CLASSES,
+  NEAR_HOME_LY,
+  DEEP_OXYGEN_PER_LY,
+  DEEP_FOOD_PER_LY,
   DISTRESS_BEACON_MAX_USES,
   DISTRESS_BEACON_FUEL_AMOUNT,
 } from '../data/constants.js';
@@ -16,36 +18,37 @@ import { getAmount, addAmount, updateLifeSupport } from './resources.js';
 import { hasUpgrade } from './upgrades.js';
 import { runModules } from './modules.js';
 import { hasPerk } from './perks.js';
+import { shipOf, hasTrait, hasTwist } from './setup.js';
 import { roadsFrom } from './roads.js';
 import { scanRangeMultiplier, jumpFuelMultiplier } from './hazards.js';
 import { getSystem, getSystemsInRadius, distanceLy } from '../procgen/galaxy.js';
 
-/** The ship-class def for save.shipClass (§12, Phase 3), falling back to 'standard' for older saves. */
-function shipClassFor(save) {
-  return SHIP_CLASSES.find((c) => c.key === save.shipClass) || SHIP_CLASSES[0];
-}
-
 export function jumpCostMultiplier(save) {
-  return Math.pow(RELAXED_PENALTY.jumpCostMultiplier, save.degradedLevel || 0) * shipClassFor(save).fuelCostMultiplier * (hasPerk(save, 'mirror') ? 0.75 : 1);
+  return Math.pow(RELAXED_PENALTY.jumpCostMultiplier, save.degradedLevel || 0) * shipOf(save).fuelCostMultiplier * (hasPerk(save, 'mirror') ? 0.75 : 1);
 }
 
 /**
- * save.sensorRange is the upgradeable ship stat (§6); this applies the
- * Relaxed-mode degrade penalty (§9), a solar-flare hazard penalty (§10) if
+ * save.sensorRange is the upgradeable ship stat; this applies the
+ * Relaxed-mode degrade penalty, a solar-flare hazard penalty if
  * the ship's *current* system has one, and the ship class's sensor bonus
- * (§12, Phase 3) on top.
+ * on top.
  */
 export function effectiveSensorRange(save, currentHazard) {
   const base = save.sensorRange * Math.pow(RELAXED_PENALTY.sensorRangeMultiplier, save.degradedLevel || 0);
-  return base * scanRangeMultiplier(save, currentHazard) * (hasUpgrade(save, 'long-eyes') ? 1.3 : 1) * shipClassFor(save).sensorRangeMultiplier;
+  return base * scanRangeMultiplier(save, currentHazard) * (hasUpgrade(save, 'long-eyes') ? 1.3 : 1) * shipOf(save).sensorRangeMultiplier;
 }
 
-function jumpLifeSupport(save, distanceLy = 0) {
+/** Air costs more far from home, until an Origin is found: from then on everywhere is home enough. */
+export const homesick = (save) => save.rules >= 5 && !save.originFound && !Object.values(save.originsFound).some(Boolean);
+
+/** `homeLy` is how far the destination is from where the run began. Wormholes pass none: they are quick. */
+function jumpLifeSupport(save, distanceLy = 0, homeLy = 0) {
   const saved = (hasUpgrade(save, 'slow-breath') ? 1 : 0) + (hasPerk(save, 'carbon') ? 1 : 0);
   const ly = save.rules >= 4 ? distanceLy : 0;
+  const deep = homesick(save) ? Math.max(0, homeLy - NEAR_HOME_LY) : 0;
   return {
-    oxygen: JUMP_OXYGEN_DRAW - saved + Math.round(ly * JUMP_OXYGEN_PER_LY),
-    food: JUMP_FOOD_DRAW - saved + Math.round(ly * JUMP_FOOD_PER_LY),
+    oxygen: JUMP_OXYGEN_DRAW - saved + Math.round(ly * JUMP_OXYGEN_PER_LY + deep * DEEP_OXYGEN_PER_LY),
+    food: JUMP_FOOD_DRAW - saved + Math.round(ly * JUMP_FOOD_PER_LY + deep * DEEP_FOOD_PER_LY),
   };
 }
 
@@ -53,18 +56,19 @@ function jumpLifeSupport(save, distanceLy = 0) {
 export const slingshot = (fromStar) => (fromStar?.class === 'BH' ? 0.5 : 1);
 
 /** Light-years as the fuel tank feels them: double past LONG_JUMP_LY. */
-const fuelLy = (save, ly) => (save.rules >= 4 ? ly + Math.max(0, ly - LONG_JUMP_LY) : ly);
+const doubles = (save) => save.rules >= 4 && !hasTrait(save, 'long-legs');
+const fuelLy = (save, ly) => (doubles(save) ? ly + Math.max(0, ly - LONG_JUMP_LY) : ly);
 
-/** Simple linear-with-minimum jump cost formula (§5), plus an asteroid-field surcharge (§10) if the destination has one. */
-export function computeJumpCost(save, distanceLy, targetHazard, fromStar = null) {
+/** Simple linear-with-minimum jump cost formula, plus an asteroid-field surcharge if the destination has one. */
+export function computeJumpCost(save, distanceLy, targetHazard, fromStar = null, homeLy = 0) {
   const mult = slingshot(fromStar) * jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
   return {
     fuel: (BASE_JUMP_FUEL_COST + fuelLy(save, distanceLy) * FUEL_COST_PER_LY) * mult,
-    ...jumpLifeSupport(save, distanceLy),
+    ...jumpLifeSupport(save, distanceLy, homeLy),
   };
 }
 
-/** Wormhole jumps use a flat cost regardless of real-space distance (§2, §3), still subject to the same modifiers. */
+/** Wormhole jumps use a flat cost regardless of real-space distance, still subject to the same modifiers. */
 export function computeWormholeJumpCost(save, targetHazard) {
   const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
   return {
@@ -82,7 +86,7 @@ export function maxJumpRangeLy(save, fromStar = null) {
   const mult = jumpCostMultiplier(save) * slingshot(fromStar);
   const fuel = getAmount(save, 'fuel');
   const distance = (fuel / mult - BASE_JUMP_FUEL_COST) / FUEL_COST_PER_LY;
-  if (save.rules >= 4 && distance > LONG_JUMP_LY) return (distance + LONG_JUMP_LY) / 2;
+  if (doubles(save) && distance > LONG_JUMP_LY) return (distance + LONG_JUMP_LY) / 2;
   return Math.max(0, distance);
 }
 
@@ -165,9 +169,12 @@ export function performJump(save, cost, distanceLy, targetSystemId, baseSeedInt)
   return { ok: true };
 }
 
-/** Emergency fuel top-up while stranded (§5) — not a resource-costed action, usable up to DISTRESS_BEACON_MAX_USES times per expedition. */
+/** How many times a run may call for help. */
+export const beaconMax = (save) => (hasTwist(save, 'radio-silence') ? 0 : DISTRESS_BEACON_MAX_USES);
+
+/** Emergency fuel top-up while stranded — not a resource-costed action, usable up to beaconMax() times per expedition. */
 export function sendDistressBeacon(save, baseSeedInt) {
-  if (save.distressBeaconsUsed >= DISTRESS_BEACON_MAX_USES) return { ok: false, reason: 'no-beacons-left' };
+  if (save.distressBeaconsUsed >= beaconMax(save)) return { ok: false, reason: 'no-beacons-left' };
   if (!save.stranded) return { ok: false, reason: 'not-stranded' };
   addAmount(save, 'fuel', DISTRESS_BEACON_FUEL_AMOUNT);
   save.distressBeaconsUsed += 1;

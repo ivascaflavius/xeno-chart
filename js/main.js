@@ -8,6 +8,11 @@ import * as menus from './ui/screens/menus.js';
 import { help } from './ui/help.js';
 import { nearness } from './systems/origin.js';
 import { startPwa } from './pwa.js';
+import { startBack } from './ui/back.js';
+import { showSaveState } from './ui/saveAlert.js';
+import {
+  closeAllDialogs, closeDialog, openDialogs, onDialogs,
+} from './ui/components/kit.js';
 import { toast, clearToasts } from './ui/components/toast.js';
 import {
   configure as configureAudio, unlock, playWarning, playGameOverCue, playStinger,
@@ -87,7 +92,7 @@ function boot() {
 
   gs.on('screen', () => {
     const { screen } = gs;
-    document.querySelectorAll('.veil').forEach((v) => v.remove());
+    closeAllDialogs();
     if (screen !== 'FLIGHT') clearToasts();
     if (screen === 'MAIN_MENU') stage.showMenu();
     if (screen === 'GAME_OVER' || screen === 'FLIGHT') {
@@ -122,6 +127,7 @@ function boot() {
   });
   gs.on('celebrate', (c) => { toast(c); if (c.tier === 'rare') playStinger('rare'); });
   gs.on('warning', () => { playWarning(); vibrateWarning(); });
+  gs.on('saved', (ok) => showSaveState(gs, ok));
   gs.on('settings', () => { configureAudio(gs.global.audio); configureHaptics(gs.global.haptics); });
 
   function mood() {
@@ -134,14 +140,32 @@ function boot() {
   window.addEventListener('resize', () => live?.fit());
   document.addEventListener('pointerdown', unlock);
   document.addEventListener('keydown', unlock);
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || document.querySelector('.veil')) return;
-    if (gs.screen === 'FLIGHT' && live && !live.isLocked()) {
+  /** One step out. `atMap` is what that means on the map, with nothing left to close. */
+  function stepBack(atMap) {
+    if (gs.screen === 'FLIGHT') {
+      if (!live || live.isLocked()) return;
       if (gs.view === 'planet') gs.focus('system');
       else if (gs.view === 'system' || gs.selectedSystemId) gs.focus('galaxy');
-      else gs.show('PAUSED');
-    } else if (!['FLIGHT', 'MAIN_MENU', 'GAME_OVER'].includes(gs.screen)) gs.back();
+      else gs.show(atMap);
+    } else if (!['MAIN_MENU', 'GAME_OVER'].includes(gs.screen)) gs.back();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !openDialogs()) stepBack('PAUSED'); });
+  const syncBack = startBack({
+    depth() {
+      const flying = gs.view === 'planet' ? 3 : gs.view === 'system' || gs.selectedSystemId ? 2 : 1;
+      const page = gs.history.length + (gs.history.includes('FLIGHT') ? 3 : 0);
+      return openDialogs() + ({ MAIN_MENU: 0, GAME_OVER: 1, FLIGHT: flying }[gs.screen] ?? Math.max(1, page));
+    },
+    back() {
+      if (openDialogs()) closeDialog();
+      // The run is saved, so the title screen is the natural way out of the map.
+      else if (gs.screen === 'GAME_OVER') gs.show('MAIN_MENU');
+      else stepBack('MAIN_MENU');
+    },
   });
+  onDialogs(syncBack);
+  gs.on('screen', syncBack);
+  gs.on('change', syncBack);
   gs.show('MAIN_MENU');
   loading(stage, () => setTimeout(startPwa, 2500)); // storing the game for offline play can wait until it runs
   // For the browser console and automated play-throughs.
