@@ -1,3 +1,5 @@
+import { LONG_LOOK_LY, LONG_LOOK_CHARGE } from './constants.js';
+
 // What a special star is good for, once per star and after a scan. Plain data;
 // state/gameState.js applies it. `fx` uses the same keys as encounters.
 export const STAR_ACTIONS = {
@@ -10,3 +12,6 @@ export const STAR_ACTIONS = {
   ROGUE: { label: 'Mine the night side', text: 'It has been cold for a billion years. The ice is deep.', cost: { oxygen: 2 }, fx: { ice: 14 }, iconName: 'planet' },
 };
 export const SLINGSHOT_TEXT = 'Black hole: jumps from here use half the fuel.';
+
+// Any living star that has no planets and no action of its own.
+export const LONG_LOOK = { label: 'Take the long look', text: `No planets, no glare, no dust. Open the panels to the light and chart every star within ${LONG_LOOK_LY} light-years.`, fx: { charge: LONG_LOOK_CHARGE }, reveal: LONG_LOOK_LY, button: 'Look', iconName: 'scan' };

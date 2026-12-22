@@ -36,7 +36,7 @@ import { cluesFor } from '../systems/clues.js';
 import {
   commissionOffer, canTakeCommission, updateCommission, commissionDef,
 } from '../systems/commissions.js';
-import { STAR_ACTIONS } from '../data/starActions.js';
+import { STAR_ACTIONS, LONG_LOOK } from '../data/starActions.js';
 import { mergeLifetime } from '../systems/records.js';
 import { setGalaxyModel } from '../procgen/shape.js';
 import { familyOf } from '../procgen/origins.js';
@@ -186,6 +186,7 @@ export class GameState {
     this.currentSlot = slot;
     this.baseSeedInt = seedToInt(save.seed);
     setGalaxyModel(this.baseSeedInt, this.save.galaxyModel);
+    if (!this.save.gameOver) this.logLoneStar();
   }
 
   importSave(save, slot) {
@@ -431,6 +432,22 @@ export class GameState {
     };
   }
 
+  /**
+   * With no planets there is no signal to tune, so a lone star is logged on
+   * sight, free: codex, wormhole and all. Returns what was new.
+   */
+  logLoneStar() {
+    const { save } = this;
+    const sys = this.currentSystem();
+    if (save.rules < 4 || sys.planets.length || this.isScanned()) return [];
+    save.discoveries[sys.id] = { tier: 'close' };
+    save.scanQuality[sys.id] = 'good';
+    if (STAR_ACHIEVEMENTS[sys.star.class]) this.unlockAchievement(STAR_ACHIEVEMENTS[sys.star.class]);
+    if (this.wormholeKnownHere()) this.unlockAchievement('first-wormhole');
+    this.log('scan-close', `Logged ${sys.name}, alone in the dark`, 'star', { systemId: sys.id });
+    return this.recordCodex('stellar', sys.star.class) ? [{ track: 'stellar', key: sys.star.class, label: sys.star.label, rare: STAR_CLASSES.find((c) => c.key === sys.star.class).weight <= 2 }] : [];
+  }
+
   /** Life shows only on a scan tuned at least well. */
   lifeVisible(planet) { return !!planet.life && ['good', 'clean'].includes(this.save.scanQuality[this.save.position.systemId]); }
 
@@ -524,11 +541,12 @@ export class GameState {
   starAction() {
     const { save } = this;
     const sys = this.currentSystem();
-    const def = STAR_ACTIONS[sys.star.class];
+    const def = STAR_ACTIONS[sys.star.class] || (sys.star.stable && !sys.planets.length ? LONG_LOOK : null);
     if (!def || save.rules < 4 || (!this.isScanned() && sys.planets.length) || save.starsUsed[sys.id]) return null;
     if (def.fix && save.pulsarFixes >= PULSAR_FIX_MAX) return null;
     const paid = Object.entries(def.cost || {}).every(([k, v]) => getAmount(save, k) >= v);
-    const room = def.fix || Object.keys(def.fx).some((k) => capFor(save, k) - getAmount(save, k) >= 1);
+    const unseen = def.reveal ? getSystemsInRadius(this.baseSeedInt, sys.pos, def.reveal).some((s) => !save.discoveries[s.id]) : false;
+    const room = def.fix || unseen || Object.keys(def.fx).some((k) => capFor(save, k) - getAmount(save, k) >= 1);
     return { ...def, ok: paid && room, why: paid ? (room ? '' : 'No room for it right now.') : 'You cannot spare that right now.' };
   }
 
@@ -546,13 +564,21 @@ export class GameState {
     };
     for (const [k, v] of Object.entries(def.cost || {})) shift(k, -v);
     for (const [k, v] of Object.entries(def.fx || {})) shift(k, v);
+    let ids = [];
+    if (def.reveal) {
+      const stubs = getSystemsInRadius(this.baseSeedInt, sys.pos, def.reveal);
+      ids = stubs.filter((s) => !save.discoveries[s.id]).map((s) => s.id);
+      this.chart(stubs, sys.pos, def.reveal);
+    }
     if (def.fix) save.pulsarFixes += 1;
     if (def.jam) save.moduleDisabled = { key: def.jam[0], cyclesLeft: def.jam[1] };
     save.starsUsed[sys.id] = true;
-    this.log('star', `${def.label} at ${sys.name}`, def.iconName, { systemId: sys.id, note: listAmounts(Object.fromEntries(Object.entries(changes).filter(([, v]) => v > 0))) || 'Bearings sharpened' });
+    this.log('star', `${def.label} at ${sys.name}`, def.iconName, { systemId: sys.id, note: listAmounts(Object.fromEntries(Object.entries(changes).filter(([, v]) => v > 0))) || (def.fix ? 'Bearings sharpened' : ''), ...(ids.length ? { note: `Charted ${ids.length} new star${ids.length === 1 ? '' : 's'}` } : {}) });
     this.unlockAchievement('star-work');
     this.settle({ lifeSupport: false });
-    return { ok: true, changes, fix: !!def.fix };
+    return {
+      ok: true, changes, fix: !!def.fix, ids, range: def.reveal || 0,
+    };
   }
 
   canBurn() {
@@ -686,9 +712,12 @@ export class GameState {
     this.selectedSystemId = null;
     this.selectedPlanetId = null;
     save.stranded = wasStranded;
+    const finds = save.gameOver ? [] : this.logLoneStar();
     // performJump already ran the clock; only the endings are left to settle.
     this.settle({ lifeSupport: false });
-    return { ok: true, fromPos, toPos: target.pos, target };
+    return {
+      ok: true, fromPos, toPos: target.pos, target, finds,
+    };
   }
 
   /** Waits one cycle so modules can work. */

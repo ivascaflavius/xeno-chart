@@ -180,7 +180,7 @@ export const TOPICS = [
   },
   {
     key: 'stars', title: 'Special stars',
-    text: ['Leaving a black hole takes half the fuel. A pulsar sharpens every bearing. Red giants give fuel, remnants give ore, white dwarfs oxygen, rogue planets ice, and magnetars and blue giants charge.', 'Apart from black holes, each star can be used once.'],
+    text: ['Leaving a black hole takes half the fuel. A pulsar sharpens every bearing. Red giants give fuel, remnants give ore, white dwarfs oxygen, rogue planets ice, and magnetars and blue giants charge.', 'A star with no planets has nothing to scan, so it goes in your codex on arrival. A living one has a clear view: it tops up your charge and charts every star within 26 light-years.', 'Apart from black holes, each star can be used once.'],
   },
   {
     key: 'others', title: 'Other kinds of life',

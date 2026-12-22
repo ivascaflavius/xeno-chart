@@ -139,6 +139,7 @@ export function slots(gs, stage, root) {
         para(`${s.shipName}, ${s.stats.systemsVisited.length} system${s.stats.systemsVisited.length === 1 ? '' : 's'}, cycle ${s.cycle}${s.gameOver ? ', ended' : ''}`, 'dim'),
         el('div', { className: 'actions' }, [
           button(s.gameOver ? 'See ending' : 'Resume', () => gs.loadExpedition(i), { kind: 'primary' }),
+          s.gameOver ? button('Codex', () => { gs.loadExpedition(i); gs.show('CODEX'); }, { iconName: 'codex' }) : null,
           button('Export', () => saveManager.exportSaveToFile(s), { kind: 'quiet' }), load, file,
           button('Delete', () => confirm('Delete this expedition?', 'This cannot be undone.', 'Delete', () => { gs.deleteSave(i); draw(); }), { kind: 'quiet' }),
         ]),
@@ -238,6 +239,7 @@ export function gameOver(gs, stage, root) {
       button('Same chart again', () => gs.startNewExpedition({
         seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
       })),
+      button('Codex', () => gs.show('CODEX'), { iconName: 'codex' }),
       shareBtn, button('Save picture', () => sharePicture(save), { iconName: 'exportIcon' }), button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
     ]),
   ]));

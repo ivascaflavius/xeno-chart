@@ -73,7 +73,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .badge { position: absolute; top: 1px; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--brass); box-shadow: 0 0 0 3px var(--ink); }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .actions > .btn { flex: 1 1 auto; }
-.dock .btn-label { flex: none; }
+.dock .btn-label { white-space: nowrap; }
 
 .amounts { display: inline-flex; flex-wrap: wrap; gap: .15rem .6rem; font-variant-numeric: tabular-nums; }
 .amount { display: inline-flex; align-items: center; gap: .2rem; white-space: nowrap; }
@@ -484,7 +484,6 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .round.ask { color: var(--dim); margin: -8px -8px -8px 0; }
 .round.ask:hover { color: var(--brass); }
 .btn.slim { min-height: 44px; justify-content: space-between; border-color: var(--hair); color: var(--vellum); }
-.btn.slim .btn-label { margin-right: auto; }
 .btn.wide { flex: 1 1 100%; }
 .commission { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .7rem .8rem; background: rgba(227, 179, 91, .08); border-left: 3px solid var(--brass); }
 .commission .num { grid-area: 1 / 2 / 3; align-self: center; }
@@ -568,3 +567,11 @@ figcaption { font-size: .9rem; line-height: 1.25; }
   .dock > .actions { position: static; margin: 0; padding: 0; background: none; }
 }
 .zoom.cramped { display: none; }
+
+/* --- Buttons that list what they cost and bring in ---
+   Label on the first line, amounts together on the second. Used whenever there
+   are three or more amounts, and for whole rows where the count can change. */
+.btn-head { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; }
+.btn.stacked, .stack > .btn { flex-direction: column; justify-content: center; gap: .15rem; min-height: 56px; padding-inline: .7rem; }
+.btn.stacked .amounts, .stack > .btn .amounts { flex-wrap: nowrap; gap: .5rem; }
+.star-row > div { flex-basis: 100%; }

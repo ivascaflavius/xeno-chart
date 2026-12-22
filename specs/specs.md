@@ -40,6 +40,12 @@ yield, 12 points more risk.
 **Special stars (r4).** `data/starActions.js`, once per star. Jumps from a black
 hole use half the fuel. Pulsars narrow every bearing by 30%, three times at most.
 
+**Lone stars (r4).** A system with no planets needs no scan: `logLoneStar` records
+it on arrival, free. A living one offers the long look once: 10 charge, and every
+star within `LONG_LOOK_LY` (26) charted.
+
+**Finished runs.** The Codex opens from the ending and from Saves, read-only.
+
 **Encounters.** Most free gains now cost something. Eleven follow-ups
 (`FOLLOW_UPS`) return at least three jumps after the choice that set their flag.
 Three `APPROACH` scenes play in order within 45, 30 and 16 ly of the Origin.
@@ -76,7 +82,7 @@ the game open for a while is offered an update when files on the server change.
 This is still in line with §19: the only requests are for the game's own files.
 
 **Tests.** `npm test` and `npm run balance`. Simulated Expedition players reach
-the Origin in roughly 84 to 92% of runs, usually in 11 or 12 jumps.
+the Origin in roughly 87 to 94% of runs, usually in 11 or 12 jumps.
 
 ## 000. Third pass (December 2026) — read with §00
 

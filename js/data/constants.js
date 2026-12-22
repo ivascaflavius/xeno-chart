@@ -11,6 +11,9 @@ export const FUEL_COST_PER_LY = 0.8;
 // Past this distance every light-year costs twice as much, so crossing the
 // chart in one leap is possible but rarely wise.
 export const LONG_JUMP_LY = 14;
+// A living star with no planets has clear sky all round it: see data/starActions.js.
+export const LONG_LOOK_LY = 26;
+export const LONG_LOOK_CHARGE = 10;
 export const JUMP_OXYGEN_DRAW = 2;
 export const JUMP_FOOD_DRAW = 3;
 // Drifting (waiting one cycle so modules can work) and each drill pass both

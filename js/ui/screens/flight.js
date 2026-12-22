@@ -252,6 +252,7 @@ export function render(gs, stage, root) {
     during((done) => stage.jump(r.fromPos, r.target, { onArrive: () => { root.classList.remove('warping'); again(); }, onDone: done }), () => {
       root.classList.remove('warping');
       if (r.target.isOrigin && originProgress(save, gs.baseSeedInt).pinpointed) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
+      for (const f of r.finds) toast({ tier: f.rare ? 'notable' : 'minor', title: f.label, body: 'New in your codex', iconName: 'star' });
       if (save.pendingEvent) showEvent(gs, again);
       const offers = pendingOffers(save);
       if (offers > (gs.offersAnnounced || 0)) {
@@ -327,6 +328,16 @@ export function render(gs, stage, root) {
     const r = gs.useStar();
     if (!r.ok) return;
     playStinger('notable');
+    if (r.range) {
+      const got = Object.entries(r.changes).map(([k, v]) => `+${Math.round(v)} ${k}`).join(', ');
+      const say = () => toast({ tier: 'notable', title: r.ids.length ? `${plural(r.ids.length, 'new star')} on your chart` : 'Cells topped up', body: got || 'Clear sky in every direction', iconName: 'scan' });
+      if (!r.ids.length) { say(); again(); return; }
+      playScanCue();
+      gs.focus('galaxy');
+      stage.recentre(r.range);
+      during((done) => stage.survey(r.ids, r.range, done), say);
+      return;
+    }
     toast({ tier: 'notable', title: r.fix ? 'Bearings sharpened' : 'Worth the detour', body: r.fix ? 'Every wedge on your chart just got narrower' : Object.entries(r.changes).map(([k, v]) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))} ${k}`).join(', '), iconName: 'star' });
     again();
   }
@@ -410,7 +421,7 @@ export function render(gs, stage, root) {
     const visited = save.stats.systemsVisited.includes(id);
     const origin = knownOrigins(save, gs.baseSeedInt).find((o) => o.id === id);
     const isOrigin = !!origin;
-    let sub = known ? `${sys.star.label}, ${plural(sys.planets.length, 'planet')}` : 'Uncharted. Survey first to see what is there.';
+    let sub = known ? `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}` : 'Uncharted. Survey first to see what is there.';
     if (isOrigin) sub = origin.family === 'carbon' ? 'Every bearing crosses here.' : `Where ${LIFE_NAMES[origin.family].toLowerCase()} began.`;
     const facts = [fact('Distance', `${p.distance.toFixed(1)} ly`), fact('Jump costs', amounts({ fuel: -p.cost.fuel, oxygen: -p.cost.oxygen, food: -p.cost.food }))];
     if (p.canAfford) facts.push(fact('Fuel after', `${Math.round(p.fuelAfter)} of ${capFor(save, 'fuel')}`));
@@ -467,24 +478,24 @@ export function render(gs, stage, root) {
     const facts = [];
     if (st.temperatureK) facts.push(fact('Surface', `${st.temperatureK.toLocaleString('en')} K`));
     if (st.massSolar >= 0.01) facts.push(fact('Mass', `${st.massSolar} suns`));
-    if (quality) facts.push(fact('Signal', QUALITY_TEXT[quality].replace(' scan', '')));
+    if (quality && sys.planets.length) facts.push(fact('Signal', QUALITY_TEXT[quality].replace(' scan', '')));
     const needScan = !quality || quality === 'rough';
     const plan = needScan ? null : gs.planFill();
     return [
-      head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${plural(sys.planets.length, 'planet')}`, ['Back to chart', () => gs.focus('galaxy')]),
+      head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${sys.planets.length ? plural(sys.planets.length, 'planet') : 'no planets'}`, ['Back to chart', () => gs.focus('galaxy')]),
       alertNode(),
       sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type].replace('jumping here costs', 'jumps to this system cost'), 'warn') : null,
       sys.star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
       el('dl', { className: 'facts' }, facts),
       starRow(),
+      plan ? el('div', { className: 'actions stack' }, [lit(button('Fill the hold', () => fill(plan), {
+        iconName: 'harvest', disabled: locked, title: `Works ${plural(plan.sites.length, 'planet')} with safe or nearly safe passes`, note: amounts({ oxygen: -plan.passes, ...plan.gain }),
+      }), 'fill')]) : null,
       quality === 'rough' ? para('Something is still hidden in the static.', 'warn') : null,
       !quality && sys.planets.length ? para('Scan to learn what these worlds are made of, and whether anything lives here.')
-        : sys.planets.length ? el('div', { className: 'planet-list' }, sys.planets.map((p) => planetRow(sys, p))) : para(sys.star.class === 'ROGUE' ? 'It drifts alone. Nothing to land on.' : 'No planets here, just the star.', 'dim'),
+        : sys.planets.length ? el('div', { className: 'planet-list' }, sys.planets.map((p) => planetRow(sys, p))) : para(sys.star.class === 'ROGUE' ? 'It drifts alone. Nothing to land on.' : 'No planets, so there is nothing to scan. The star is in your codex.', 'dim'),
       gs.wormholeKnownHere() ? wormholeRow(sys) : null,
       el('div', { className: 'actions' }, [
-        plan ? lit(button('Fill the hold', () => fill(plan), {
-          iconName: 'harvest', disabled: locked, title: `Works ${plural(plan.sites.length, 'planet')} with safe or nearly safe passes`, note: amounts({ oxygen: -plan.passes, ...plan.gain }),
-        }), 'fill') : null,
         needScan ? lit(button(quality ? 'Scan again' : 'Scan system', () => openTuner(gs, scan), {
           kind: 'primary', iconName: 'closeScan', disabled: !canScan || locked, note: amounts({ charge: -cost }), title: canScan ? '' : 'Not enough charge. Drift and the reactor will make more.',
         }), 'scan') : lit(button('Back to chart', () => gs.focus('galaxy'), { kind: 'primary', iconName: 'map' }), 'chart'),
@@ -500,7 +511,7 @@ export function render(gs, stage, root) {
     if (!a) return null;
     return el('div', { className: 'star-row' }, [
       el('div', {}, [el('b', { text: a.label }), para(a.text, 'dim')]),
-      button(a.fix ? 'Sharpen' : 'Do it', useStar, { disabled: !a.ok || locked, title: a.why, note: amounts({ ...Object.fromEntries(Object.entries(a.cost || {}).map(([k, v]) => [k, -v])), ...a.fx }) }),
+      button(a.button || (a.fix ? 'Sharpen' : 'Do it'), useStar, { disabled: !a.ok || locked, title: a.why, note: amounts({ ...Object.fromEntries(Object.entries(a.cost || {}).map(([k, v]) => [k, -v])), ...a.fx }) }),
     ]);
   }
 
@@ -594,12 +605,12 @@ export function render(gs, stage, root) {
       ]));
     } else out.push(para(v.blocked, 'warn'));
     const verb = gas ? 'Skim' : 'Drill';
-    const deeper = lit(button(active ? `${verb} again` : `Start ${gas ? 'skimming' : 'drilling'}`, () => drill(planet), {
+    const deeper = lit(button(active ? `${verb} again` : verb, () => drill(planet), {
       kind: !active || pct < 28 ? 'primary' : '', iconName: 'harvest', disabled: locked, note: amounts({ ...v.gain, oxygen: -DRILL_OXYGEN_DRAW }),
     }), 'drill');
     const haulBtn = active ? lit(button('Haul it up', haul, { kind: v.blocked || pct >= 28 ? 'primary' : '', iconName: 'cargo', disabled: locked, note: amounts(v.hopper) }), 'haul') : null;
     // The safe choice sits first once the gamble turns risky.
-    out.push(el('div', { className: 'actions drill-actions' }, (pct >= 28 ? [haulBtn, v.blocked ? null : deeper] : [v.blocked ? null : deeper, haulBtn]).filter(Boolean)));
+    out.push(el('div', { className: 'actions drill-actions stack' }, (pct >= 28 ? [haulBtn, v.blocked ? null : deeper] : [v.blocked ? null : deeper, haulBtn]).filter(Boolean)));
     if (!v.blocked && v.risk <= SAFE_RISK) out.push(button(`${verb} safe passes`, () => drillSafe(planet), { kind: 'quiet', disabled: locked, note: 'stops at 20% risk' }));
     if (!active) out.push(el('div', { className: 'note-row' }, [para(gas ? 'One session per planet. A torn scoop spills most of the hopper.' : 'One session per planet. A collapse spills most of the hopper.', 'fine'), helpButton('drill')]));
     return out;

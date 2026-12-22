@@ -1883,10 +1883,12 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     /** Another planet of the same system. */
     hop() { move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 0.9 }; },
     setInsets(next) { insetTarget = next; },
-    recentre() {
+    /** Back to the ship. `reach` zooms to fit that many light-years around it. */
+    recentre(reach = gs.sensorRange()) {
       galaxyPos = null;
       userZoom = 1;
-      if (mode === 'galaxy') galaxyScale = clamp(Math.min(freeW(), freeH()) / (gs.sensorRange() * 2.5), 8, 26);
+      if (gs.view === 'galaxy') galaxyScale = clamp(Math.min(freeW(), freeH()) / (reach * 2.5), 5, 26);
+      mode = gs.view;
       move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 0.6 };
     },
     /** The zoom buttons: one step in or out around the middle of the view. */

@@ -127,6 +127,29 @@ test('commissions can be taken before the first jump and settle once', () => {
   assert.equal(new Set(COMMISSIONS.map((c) => c.key)).size, COMMISSIONS.length);
   for (const c of COMMISSIONS) assert.ok(c.atOrigin || c.progress, c.key);
 });
+test('a star with no planets logs itself and offers something', () => {
+  let lone = 0;
+  for (const seed of seeds(12, 'lone')) {
+    const gs = newRun(seed);
+    for (const { id } of getSystemsInRadius(gs.baseSeedInt, gs.currentSystem().pos, 40)) {
+      const t = getSystem(gs.baseSeedInt, id);
+      if (t.planets.length || t.star.class === 'BH') continue;
+      const at = newRun(seed);
+      at.save.discoveries[id] = { tier: 'long' };
+      at.save.resources.fuel = 400;
+      at.save.resources.charge = 10;
+      assert.ok(at.jump(id).ok);
+      assert.ok(at.isScanned() && at.save.codex.stellar[t.star.class], `${seed} ${id}`);
+      const before = Object.keys(at.save.discoveries).length;
+      const long = at.starAction()?.reveal;
+      assert.ok(at.useStar().ok, `${seed} ${id} ${t.star.class}`);
+      if (long) assert.ok(at.save.resources.charge > 15 && Object.keys(at.save.discoveries).length > before);
+      assert.equal(at.starAction(), null);
+      lone += 1;
+    }
+  }
+  assert.ok(lone > 20, String(lone));
+});
 test('hydrogen can be burned, but not from an empty bay', () => {
   const gs = newRun('burn');
   gs.save.resources.fuel = 1;

@@ -76,7 +76,9 @@ function openEntry(gs, track, item, found) {
     el('h2', { text: e.title }),
     para(e.text),
     el('dl', { className: 'facts' }, [row('How common', e.rarity), row(track === 'biological' ? 'Sampled this run' : 'Scanned this run', String(e.n)), e.extra ? row(...e.extra) : null].filter(Boolean)),
-    e.where.length ? el('div', { className: 'filters' }, e.where.slice(0, 6).map((w) => el('button', { type: 'button', className: 'filter', text: w.name, title: 'Fly there', onClick: () => { close(); gs.flyTo(w.systemId, w.planetId); } }))) : null,
+    // a finished run can be read, not flown
+    e.where.length && gs.save.gameOver ? para(`Found at ${e.where.slice(0, 6).map((w) => w.name).join(', ')}.`, 'dim') : null,
+    e.where.length && !gs.save.gameOver ? el('div', { className: 'filters' }, e.where.slice(0, 6).map((w) => el('button', { type: 'button', className: 'filter', text: w.name, title: 'Fly there', onClick: () => { close(); gs.flyTo(w.systemId, w.planetId); } }))) : null,
     el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]),
   ] : [
     el('div', { className: 'entry-art' }, [el('span', { className: 'unknown big' })]),
@@ -229,7 +231,7 @@ function records(gs) {
       wrap.replaceChildren(choicesEl, para('Your best across every expedition.', 'dim'), recordList(all));
       return;
     }
-    wrap.replaceChildren(choicesEl, para('Tap one to fly there.', 'dim'), recordList(runRecords(gs.save, gs.baseSeedInt), (r) => gs.flyTo(r.systemId, r.planetId)));
+    wrap.replaceChildren(choicesEl, gs.save.gameOver ? '' : para('Tap one to fly there.', 'dim'), recordList(runRecords(gs.save, gs.baseSeedInt), gs.save.gameOver ? null : (r) => gs.flyTo(r.systemId, r.planetId)));
   };
   const choicesEl = choices([{ key: 'run', label: 'This expedition' }, { key: 'all', label: 'All expeditions' }], 'run', draw);
   draw('run');
@@ -277,7 +279,7 @@ function statistics(gs) {
 }
 
 export function codex(gs, stage, root) {
-  root.replaceChildren(page('Codex', () => gs.back(), tabs([['catalogue', 'Catalogue'], ['lineage', 'Lineage'], ['records', 'Records'], ['statistics', 'Statistics']], (k) => {
+  root.replaceChildren(page(gs.save.gameOver ? `Codex of ${gs.save.galaxyName}` : 'Codex', () => gs.back(), tabs([['catalogue', 'Catalogue'], ['lineage', 'Lineage'], ['records', 'Records'], ['statistics', 'Statistics']], (k) => {
     if (k === 'lineage') return lineage(gs);
     if (k === 'records') return records(gs);
     if (k === 'statistics') return statistics(gs);

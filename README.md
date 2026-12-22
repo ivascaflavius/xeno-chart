@@ -31,7 +31,7 @@ Nobody marks the Origin for you. It circles a living star, it has exactly three 
 - **Four kinds of life, four Origins.** Silicon, mirror and polymer life each began somewhere else.
 - **A living galaxy.** 16 kinds of star, 13 kinds of planet and thousands of species, all from one seed and drawn with WebGL shaders.
 - **44 encounters**, some of which remember what you did.
-- **Stars worth a detour.** Slingshot round a black hole, set your clocks by a pulsar, skim fuel from a red giant.
+- **Stars worth a detour.** Slingshot round a black hole, set your clocks by a pulsar, skim fuel from a red giant, or take the long look from a star with no planets.
 - **A codex and a journal** that turn each run into a catalogue, a family tree, a page of statistics and a story you can replay.
 - **A daily chart**, the same for everyone, and any galaxy can be shared with `?seed=`.
 - **A guided first flight** of about three minutes, and illustrated help.
@@ -61,9 +61,9 @@ The tests check, among other things, that the evidence never rules out the real 
 
 | Simulated player, Expedition mode | Reach the Origin | Jumps, median |
 |---|---|---|
-| Careful | 92% | 11 |
-| Casual | 88% | 12 |
-| Careless | 84% | 12 |
+| Careful | 94% | 11 |
+| Casual | 91% | 12 |
+| Careless | 87% | 11 |
 
 These players use only what the chart shows, but they never misread it. Expect to do a little worse.
 

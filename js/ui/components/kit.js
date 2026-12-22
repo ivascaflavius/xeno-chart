@@ -2,13 +2,18 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
+const chips = (note) => [].concat(note || []).reduce((n, q) => n + (q?.querySelectorAll?.('.amount').length || 0), 0);
+
+// With three or more amounts the label goes on one line and the amounts on the next.
 export const button = (label, onClick, {
   kind = '', iconName, disabled = false, note, title,
 } = {}) => el('button', {
-  className: `btn ${kind}`, disabled, onClick, title, type: 'button',
+  className: `btn ${kind}${chips(note) > 2 ? ' stacked' : ''}`, disabled, onClick, title, type: 'button',
 }, [
-  iconName ? el('span', { className: 'btn-icon', html: icon(iconName, 18) }) : null,
-  el('span', { className: 'btn-label', text: label }),
+  el('span', { className: 'btn-head' }, [
+    iconName ? el('span', { className: 'btn-icon', html: icon(iconName, 18) }) : null,
+    el('span', { className: 'btn-label', text: label }),
+  ]),
   note ? el('span', { className: 'btn-note' }, [].concat(note)) : null,
 ]);
 

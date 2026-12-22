@@ -37,7 +37,7 @@ export function coachStep(gs) {
     if (save.drill) return { key: 'haul', n: 4, title: 'Not yours yet', text: 'Each pass brings up more and is likelier to collapse the shaft. Haul it up while you are ahead. This ground is soft, so three passes are safe.', target: 'haul' };
     const site = here.planets.find((p) => canDrill(save, p) && 'ore' in p.minerals) || here.planets.find((p) => canDrill(save, p));
     return gs.view === 'planet' && gs.selectedPlanet() && canDrill(save, gs.selectedPlanet())
-      ? { key: 'drill', n: 4, title: 'Stock up before you leave', text: 'Ore becomes fuel, ice becomes air, water becomes food. Start drilling.', target: 'drill' }
+      ? { key: 'drill', n: 4, title: 'Stock up before you leave', text: 'Ore becomes fuel, ice becomes air, water becomes food. Tap Drill.', target: 'drill' }
       : { key: 'site', n: 4, title: 'Stock up before you leave', text: `Planet ${String.fromCharCode(65 + site.index)} has something worth drilling for. Or tap Fill the hold to work every safe site at once.`, target: `planet-${site.id}` };
   }
   if (gs.view !== 'galaxy') return { key: 'chart', n: 5, title: 'Time to move on', text: 'Go back to the chart to choose where next.', target: 'chart' };
