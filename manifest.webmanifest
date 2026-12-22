@@ -23,7 +23,7 @@
     { "src": "./assets/icons/monochrome-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" }
   ],
   "screenshots": [
-    { "src": "./assets/shots/chart.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "The map, with the stars that could be the Origin" },
+    { "src": "./assets/shots/map.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "The map, with the stars that could be the Origin" },
     { "src": "./assets/shots/system.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "A system and its temperate zone" },
     { "src": "./assets/shots/phone.png", "sizes": "390x844", "type": "image/png", "form_factor": "narrow", "label": "On a phone" }
   ]
