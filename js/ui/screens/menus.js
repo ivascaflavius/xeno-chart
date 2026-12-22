@@ -14,6 +14,11 @@ import { seedToInt } from '../../procgen/prng.js';
 import { score, originProgress } from '../../systems/origin.js';
 import { getSystem, distanceLy } from '../../procgen/galaxy.js';
 import { journalList, codexItems } from './logs.js';
+import { sharePicture } from '../../render/finaleArt.js';
+import { commissionDef } from '../../systems/commissions.js';
+import { pastRuns } from '../charts.js';
+import { routeMap } from '../routeMap.js';
+import { canInstall, install, installHint } from '../../pwa.js';
 
 const DAILY = /^daily-(\d{4}-\d{2}-\d{2})$/;
 export const today = () => {
@@ -26,7 +31,7 @@ const linkFor = (seed) => `${window.location.origin}${window.location.pathname}?
 const randomSeed = () => String(Math.floor(Math.random() * 1e9));
 
 /** Starts right away when a slot is free, otherwise asks which run to replace. */
-function launch(gs, options) {
+export function launch(gs, options) {
   const slot = gs.firstEmptySlot();
   const dailyDate = DAILY.exec(options.seedInput || '')?.[1] || null;
   if (slot !== null) { gs.startNewExpedition({ ...options, dailyDate, slot }); return; }
@@ -157,6 +162,7 @@ export function settings(gs, stage, root) {
     toggle('Music', () => global.audio.music !== false, (v) => { global.audio.music = v; }),
     el('div', { className: 'field' }, [el('label', { for: 'volume', text: 'Volume' }), volume]),
     hapticsSupported() ? toggle('Vibration', () => global.haptics.enabled, (v) => { global.haptics.enabled = v; }) : null,
+    canInstall() ? button('Install Xeno-Chart', () => install(), { iconName: 'importIcon', note: 'plays offline' }) : installHint() ? para(installHint(), 'dim') : null,
     para('Long animations shorten themselves if your device asks for reduced motion.', 'dim'),
     button('Erase everything', () => confirm('Erase everything?', 'Every save, achievement and daily result on this device. This cannot be undone.', 'Erase', () => {
       saveManager.resetAllData();
@@ -165,7 +171,7 @@ export function settings(gs, stage, root) {
       gs.applyGlobalSettings();
       gs.show('MAIN_MENU');
     }), { kind: 'quiet' }),
-  ]));
+  ].filter(Boolean)));
 }
 
 export function paused(gs, stage, root) {
@@ -205,7 +211,7 @@ export function gameOver(gs, stage, root) {
   const daily = save.dailyDate;
   const share = [
     daily ? `Xeno-Chart daily, ${prettyDate(daily)}` : `Xeno-Chart: ${save.galaxyName}`,
-    save.originFound ? `Found the Origin in ${save.stats.jumpsMade} jumps` : `${save.stats.systemsVisited.length} systems, ${q.count} of ${q.needed} bearings`,
+    save.originFound ? `Found the Origin in ${save.stats.jumpsMade} jumps` : `${save.stats.systemsVisited.length} systems, ${q.bearings} bearings`,
     `Score ${total}`, linkFor(save.seed),
   ].join('\n');
   const originSys = getSystem(gs.baseSeedInt, gs.originId());
@@ -221,15 +227,18 @@ export function gameOver(gs, stage, root) {
         fact('Species sampled', String(save.stats.lifeFound)), fact('Codex', `${found} of ${all}`),
         fact('Distance', `${save.stats.distanceTraveled.toFixed(0)} ly`), fact('Cycles', String(save.cycle)),
       ]),
+      save.commission ? para(`Commission: ${commissionDef(save.commission.key).label}. ${{ done: 'Complete, 150 points.', failed: 'Lost along the way.', active: 'Left unfinished.' }[save.commission.state]}`, save.commission.state === 'done' ? 'good' : 'dim') : null,
       sideLine(save),
-      save.originFound ? null : para(q.pinpointed ? `The Origin was ${away.toFixed(0)} ly away, at ${originSys.name}.` : `You had ${q.count} of ${q.needed} bearings. The Origin is still out there on this seed.`, 'strong'),
+      save.originFound ? null : para(q.pinpointed || q.deduce ? `The Origin was ${away.toFixed(0)} ly away, at ${originSys.name}.` : `You had ${q.count} of ${q.needed} bearings. The Origin is still out there on this seed.`, 'strong'),
+      el('figure', { className: 'chart-figure' }, [el('figcaption', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings are systems where you sampled life.' })]), routeMap(save, gs.baseSeedInt, { height: 240 }).node]),
+      gs.global.runs.length > 1 ? pastRuns(gs.global.runs) : null,
     ].filter(Boolean)))),
     el('footer', { className: 'page-foot' }, [
       button('New expedition', () => launch(gs, { seedInput: randomSeed() }), { kind: 'primary', iconName: 'rocket' }),
       button('Same chart again', () => gs.startNewExpedition({
         seedInput: save.seed, difficulty: save.difficulty, shipName: save.shipName, hullColor: save.hullColor, shipClass: save.shipClass, dailyDate: save.dailyDate, slot: gs.currentSlot,
       })),
-      shareBtn, button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
+      shareBtn, button('Save picture', () => sharePicture(save), { iconName: 'exportIcon' }), button('Main menu', () => gs.show('MAIN_MENU'), { kind: 'quiet' }),
     ]),
   ]));
 }

@@ -61,6 +61,8 @@ function normalizeGlobal(global) {
     haptics: { ...empty.haptics, ...global.haptics },
     achievements: global.achievements || {},
     daily: global.daily || {},
+    records: global.records || {},
+    runs: Array.isArray(global.runs) ? global.runs : [],
   };
 }
 

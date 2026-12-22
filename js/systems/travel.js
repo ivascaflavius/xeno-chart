@@ -1,8 +1,11 @@
 import {
   BASE_JUMP_FUEL_COST,
   FUEL_COST_PER_LY,
+  LONG_JUMP_LY,
   JUMP_OXYGEN_DRAW,
   JUMP_FOOD_DRAW,
+  JUMP_OXYGEN_PER_LY,
+  JUMP_FOOD_PER_LY,
   WORMHOLE_FLAT_FUEL_COST,
   RELAXED_PENALTY,
   SHIP_CLASSES,
@@ -35,17 +38,27 @@ export function effectiveSensorRange(save, currentHazard) {
   return base * scanRangeMultiplier(save, currentHazard) * (hasUpgrade(save, 'long-eyes') ? 1.3 : 1) * shipClassFor(save).sensorRangeMultiplier;
 }
 
-function jumpLifeSupport(save) {
+function jumpLifeSupport(save, distanceLy = 0) {
   const saved = hasUpgrade(save, 'slow-breath') ? 1 : 0;
-  return { oxygen: JUMP_OXYGEN_DRAW - saved, food: JUMP_FOOD_DRAW - saved };
+  const ly = save.rules >= 4 ? distanceLy : 0;
+  return {
+    oxygen: JUMP_OXYGEN_DRAW - saved + Math.round(ly * JUMP_OXYGEN_PER_LY),
+    food: JUMP_FOOD_DRAW - saved + Math.round(ly * JUMP_FOOD_PER_LY),
+  };
 }
 
+/** Diving past a black hole throws you out again for half the fuel. */
+export const slingshot = (fromStar) => (fromStar?.class === 'BH' ? 0.5 : 1);
+
+/** Light-years as the fuel tank feels them: double past LONG_JUMP_LY. */
+const fuelLy = (save, ly) => (save.rules >= 4 ? ly + Math.max(0, ly - LONG_JUMP_LY) : ly);
+
 /** Simple linear-with-minimum jump cost formula (§5), plus an asteroid-field surcharge (§10) if the destination has one. */
-export function computeJumpCost(save, distanceLy, targetHazard) {
-  const mult = jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
+export function computeJumpCost(save, distanceLy, targetHazard, fromStar = null) {
+  const mult = slingshot(fromStar) * jumpCostMultiplier(save) * jumpFuelMultiplier(save, targetHazard);
   return {
-    fuel: (BASE_JUMP_FUEL_COST + distanceLy * FUEL_COST_PER_LY) * mult,
-    ...jumpLifeSupport(save),
+    fuel: (BASE_JUMP_FUEL_COST + fuelLy(save, distanceLy) * FUEL_COST_PER_LY) * mult,
+    ...jumpLifeSupport(save, distanceLy),
   };
 }
 
@@ -63,10 +76,11 @@ export function canAffordJump(save, cost) {
 }
 
 /** Furthest distance reachable on current fuel — drives the starmap's fuel-range ring. Ignores destination-specific hazards since it isn't about one specific target. */
-export function maxJumpRangeLy(save) {
-  const mult = jumpCostMultiplier(save);
+export function maxJumpRangeLy(save, fromStar = null) {
+  const mult = jumpCostMultiplier(save) * slingshot(fromStar);
   const fuel = getAmount(save, 'fuel');
   const distance = (fuel / mult - BASE_JUMP_FUEL_COST) / FUEL_COST_PER_LY;
+  if (save.rules >= 4 && distance > LONG_JUMP_LY) return (distance + LONG_JUMP_LY) / 2;
   return Math.max(0, distance);
 }
 
@@ -103,7 +117,7 @@ function candidateJumpFuelCosts(save, baseSeedInt) {
     const target = getSystem(baseSeedInt, id);
     if (!target) continue;
     const distance = distanceLy(currentSys.pos, target.pos);
-    costs.push(computeJumpCost(save, distance, target.hazard).fuel);
+    costs.push(computeJumpCost(save, distance, target.hazard, currentSys.star).fuel);
   }
   return costs;
 }

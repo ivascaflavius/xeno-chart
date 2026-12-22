@@ -5,6 +5,9 @@ import * as flight from './ui/screens/flight.js';
 import * as ship from './ui/screens/ship.js';
 import * as logs from './ui/screens/logs.js';
 import * as menus from './ui/screens/menus.js';
+import { help } from './ui/help.js';
+import { nearness } from './systems/origin.js';
+import { startPwa } from './pwa.js';
 import { toast, clearToasts } from './ui/components/toast.js';
 import {
   configure as configureAudio, unlock, playWarning, playGameOverCue, playStinger,
@@ -23,7 +26,9 @@ const SCREENS = {
   CODEX: logs.codex,
   JOURNAL: logs.journal,
   ACHIEVEMENTS: logs.achievements,
-  HELP: logs.help,
+  HELP: (gs, stage, root) => help(gs, stage, root, {
+    onGuide: () => menus.launch(gs, { seedInput: String(Math.floor(Math.random() * 1e9)), tutorial: true }),
+  }),
   CREDITS: logs.credits,
   FLIGHT: flight.render,
 };
@@ -102,7 +107,7 @@ function boot() {
 
   function mood() {
     const flying = gs.save && gs.screen !== 'MAIN_MENU';
-    setMood({ star: flying ? gs.currentSystem().star.class : 'menu', danger: flying && gs.save.lifeSupportCountdown !== null ? 1 : 0 });
+    setMood({ star: flying ? gs.currentSystem().star.class : 'menu', danger: flying && gs.save.lifeSupportCountdown !== null ? 1 : 0, home: flying ? nearness(gs.save, gs.baseSeedInt) : 0 });
   }
 
   configureAudio(gs.global.audio);
@@ -119,6 +124,7 @@ function boot() {
     } else if (!['FLIGHT', 'MAIN_MENU', 'GAME_OVER'].includes(gs.screen)) gs.back();
   });
   gs.show('MAIN_MENU');
+  startPwa();
   // For the browser console and automated play-throughs.
   window.xeno = { gs, stage };
 }

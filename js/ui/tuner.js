@@ -6,6 +6,7 @@ import {
 } from '../data/constants.js';
 import { hasUpgrade } from '../systems/upgrades.js';
 import { getAmount } from '../systems/resources.js';
+import { helpButton } from './help.js';
 
 /** 0..1 for a point on the pad. Pitch (x) matters a little more than phase (y). */
 export const matchOf = (a, b) => Math.max(0, 1 - Math.hypot((a.x - b.x) * 2.3, (a.y - b.y) * 1.9));
@@ -131,7 +132,7 @@ export function openTuner(gs, onScan) {
     });
     refresh();
     return [
-      el('h2', { text: `Tune to ${sys.name}` }),
+      el('div', { className: 'title-row' }, [el('h2', { text: `Tune to ${sys.name}` }), helpButton('scan')]),
       scope,
       el('div', { className: 'pad-wrap' }, [el('span', { className: 'axis y', text: 'Phase' }), pad, el('span', { className: 'axis x', text: 'Pitch' })]),
       status,

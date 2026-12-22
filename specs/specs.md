@@ -8,6 +8,76 @@ both desktop (mouse) and mobile (touch) from the first build.
 Read this whole spec before writing code. Build in the phases given at the bottom —
 do not jump ahead to Phase 2/3 mechanics before Phase 1 is solid and playable.
 
+## 0000. Fourth pass (December 2026) — read this first
+
+Where this disagrees with anything below, this wins. `SAVE_VERSION` is 4. A run
+carries `rules`: runs started before this pass keep `rules: 3` and finish under
+the old rules (automatic Origin, old jump costs, no veins, clues are display
+only). Everything marked (r4) applies to `rules >= 4`.
+
+**The player finds the Origin (r4, Expedition).** Three bearings no longer
+reveal it. `systems/origin.js` keeps `candidates()`: every star that fits all
+the evidence. A star is ruled out by lying outside a wedge, by being further
+than `ORIGIN_MAX_FROM_START_LY` (126) from the start, and, once surveyed, by a
+dead star or a planet count other than three, and by having been scanned. These
+facts are true of every chart and are tested. A carbon genome also has an age:
+ancient (Origin within 45 ly) or young (further), which gives wedges a near or a
+far edge. When one star is left, it is marked. A scan at any Origin always
+counts as at least good. Relaxed mode still marks the Origin at three bearings,
+and the three side Origins are marked at two in both modes.
+
+**Survey clues.** `systems/clues.js`: oxygen (life, with misses and about 9%
+false alarms), odd chemistry, radio, water, metals, hydrogen. Pure functions of
+the seed. An open green ring marks a hint of life on the chart.
+
+**Economy (r4).** Jumps cost 1 more oxygen per 7 ly and 1 more food per 12 ly,
+and fuel per light-year doubles past `LONG_JUMP_LY` (14). Five hydrogen burns
+into five fuel; four repairs a module. "Fill the hold" (`planFill`, `fillHold`)
+works every site in a system with passes at or under 8% risk, under the same
+rules as by hand. 22% of sites hide a rich vein on pass 3-5: 2.2 times the
+yield, 12 points more risk.
+
+**Special stars (r4).** `data/starActions.js`, once per star. Jumps from a black
+hole use half the fuel. Pulsars narrow every bearing by 30%, three times at most.
+
+**Encounters.** Most free gains now cost something. Eleven follow-ups
+(`FOLLOW_UPS`) return at least three jumps after the choice that set their flag.
+Three `APPROACH` scenes play in order within 45, 30 and 16 ly of the Origin.
+Every encounter has a free way out. The sky turns green and the music gains a
+motif within 35 ly (`nearness`).
+
+**Commissions (r4).** Three on offer until the first jump, none required, worth
+`COMMISSION_SCORE` (150).
+
+**Temperature** now follows distance from the star (`setTemperatures`), so
+planets always get colder outward. Lifetime temperature records set before this
+pass may be out of reach.
+
+**Look.** Coloured uncharted space, spiral arms glowing behind the chart, dust,
+meteors, comets, an entrance for each special star, a probe that lands to take
+samples, a camp at worked sites, and a finale that joins every sampled species
+into one tree, which can be saved as a picture (`render/finaleArt.js`).
+
+**Interface.** Scan from the chart. Previous and next on planets. Hold contents
+under the tanks. Codex and Journal on the main screen on phones. Pinch zoom is
+allowed on pages. "?" buttons open single help topics.
+
+**Guided first flight.** `ui/tutorial.js`. Prompts are worked out from the save,
+so steps can be done early or out of order. It starts on a first-ever run and
+can be started again from How to play. This replaces §13's static-only help.
+
+**Codex and Journal.** Entries open with a large portrait, real science, rarity
+and a hint if missing (`data/lore.js`). A Statistics tab holds the charts, the
+route map and past runs (`global.runs`, last 60). Journal stops are titled
+chapters, encounters record their outcome, and the voyage can be replayed.
+
+**App.** `manifest.webmanifest`, icons, and a network-first `sw.js`. Someone with
+the game open for a while is offered an update when files on the server change.
+This is still in line with §19: the only requests are for the game's own files.
+
+**Tests.** `npm test` and `npm run balance`. Simulated Expedition players reach
+the Origin in roughly 84 to 92% of runs, usually in 11 or 12 jumps.
+
 ## 000. Third pass (December 2026) — read with §00
 
 Additions on top of the second pass. No save changes; `SAVE_VERSION` stays 3.

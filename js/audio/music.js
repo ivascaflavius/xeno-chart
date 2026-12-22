@@ -6,7 +6,7 @@ let out = null;
 let filter = null;
 let echo = null;
 let timer = null;
-let mood = { star: 'menu', danger: 0 };
+let mood = { star: 'menu', danger: 0, home: 0 };
 let step = 0;
 
 const MODES = {
@@ -66,6 +66,13 @@ function bar() {
   const bells = mood.danger ? 0 : 1 + Math.floor(Math.random() * 3);
   for (let i = 0; i < bells; i++) {
     bell(hz(root + 24 + scale[Math.floor(Math.random() * scale.length)]), now + Math.random() * 6.5, 0.022 + Math.random() * 0.025);
+  }
+  // Near the Origin a slow five-note call rises out of the score, louder with every jump.
+  if (mood.home > 0 && !mood.danger) {
+    [0, 4, 7, 11, 14].forEach((n, i) => {
+      voice(hz(root + 12 + n), now + 1 + i * 0.7, 2.6, 0.02 + 0.05 * mood.home, 'sine', 0, 0.2);
+      if (mood.home > 0.45) bell(hz(root + 24 + n), now + 1 + i * 0.7, 0.012 + 0.03 * mood.home);
+    });
   }
   if (mood.danger) for (let i = 0; i < 7; i++) voice(hz(root - 24), now + i, 0.55, 0.2, 'sine', 0, 0.08);
   step += 1;

@@ -12,8 +12,18 @@ import { familyOf, originCell } from '../../procgen/origins.js';
 import { planetDesignation } from '../../procgen/names.js';
 import { isFound, originProgress } from '../../systems/origin.js';
 import { runRecords, catalogue } from '../../systems/records.js';
-import { planetScatter, starBars, resourceLines } from '../charts.js';
-import { choices } from '../components/kit.js';
+import {
+  planetScatter, starBars, resourceLines, bars, pastRuns,
+} from '../charts.js';
+import { choices, button, dialog, amounts, liveCanvas } from '../components/kit.js';
+import { starPortrait, planetPortrait } from '../../render/thumbs.js';
+import { drawLife } from '../../render/lifeArt.js';
+import { zoneForIndex } from '../../procgen/habitability.js';
+import { score } from '../../systems/origin.js';
+import { routeMap, routeOf } from '../routeMap.js';
+import {
+  STAR_LORE, PLANET_LORE, CHEM_LORE, STAGE_LORE, LIFE_ONE_IN,
+} from '../../data/lore.js';
 
 
 export function codexItems(track) {
@@ -32,11 +42,57 @@ export function codexItems(track) {
 
 // --- Catalogue: everything found, one tab with a section per kind ---
 
-const figure = (found, item) => (found
-  ? el('figure', {}, [el('img', { src: item.image(), alt: '' }), el('figcaption', { text: item.name })])
-  : el('figure', { className: 'missing' }, [el('span', { className: 'unknown' }), el('figcaption', { className: 'sr', text: 'Not yet found' })]));
+const oneIn = (n) => (n <= 1 ? 'In most systems' : `About 1 system in ${n.toLocaleString('en')}`);
 
-function catalogueTab(save) {
+/** Text, hint, rarity and this run's examples for one codex entry. */
+function entryOf(gs, track, item) {
+  const { stars, planets } = catalogue(gs.save, gs.baseSeedInt);
+  if (track === 'stellar') {
+    const seen = stars.filter((s) => s.sys.star.class === item.key);
+    const heat = seen.map((s) => s.stats.temperatureK).filter(Boolean);
+    return {
+      title: STAR_CLASSES.find((c) => c.key === item.key).label, ...STAR_LORE[item.key], rarity: oneIn(STAR_LORE[item.key].one), n: seen.length, where: seen.map((s) => ({ name: s.sys.name, systemId: s.sys.id })), extra: heat.length ? ['Hottest seen', `${Math.max(...heat).toLocaleString('en')} K`] : null, portrait: () => starPortrait(item.key),
+    };
+  }
+  if (track === 'planetary') {
+    const seen = planets.filter(({ planet: p }) => (item.key === 'hot-jupiter' ? p.hotJupiter : item.key === 'binary-planet' ? p.binaryCompanion : p.class === item.key));
+    const big = seen.reduce((a, b) => (!a || b.stats.radiusEarth > a.stats.radiusEarth ? b : a), null);
+    return {
+      title: item.name, ...PLANET_LORE[item.key], rarity: oneIn(PLANET_LORE[item.key].one), n: seen.length, where: seen.map((s) => ({ name: s.name, systemId: s.sys.id, planetId: s.planet.id })), extra: big ? ['Largest seen', `${big.stats.radiusEarth} Earths`] : null, portrait: () => planetPortrait(item.key),
+    };
+  }
+  const [chem, stage] = item.key.split(':');
+  const seen = Object.entries(gs.save.lifeDiscoveries).filter(([, d]) => d.biochemistry === chem && d.stage === stage);
+  return {
+    title: `${BIOCHEMISTRY_TYPES.find((b) => b.key === chem).label}, ${LIFE_STAGES.find((l) => l.key === stage).label.toLowerCase()}`, text: `${CHEM_LORE[chem].text} ${STAGE_LORE[stage]}`, hint: CHEM_LORE[chem].hint, rarity: oneIn(LIFE_ONE_IN[item.key]), n: seen.length, where: seen.map(([planetId, d]) => ({ name: d.speciesName, systemId: d.systemId, planetId })), extra: null, life: { biochemistry: chem, stage, speciesName: seen[0]?.[1].speciesName },
+  };
+}
+
+function openEntry(gs, track, item, found) {
+  const e = entryOf(gs, track, item);
+  const row = (k, v) => el('div', { className: 'fact' }, [el('dt', { text: k }), el('dd', {}, [v])]);
+  dialog((close) => (found ? [
+    e.life ? liveCanvas('entry-art', (g, w, h, t) => drawLife(g, w / 2, h / 2, Math.min(w, h) * 0.42, e.life, t)) : el('div', { className: 'entry-art' }, [el('img', { src: e.portrait(), alt: '' })]),
+    el('h2', { text: e.title }),
+    para(e.text),
+    el('dl', { className: 'facts' }, [row('How common', e.rarity), row(track === 'biological' ? 'Sampled this run' : 'Scanned this run', String(e.n)), e.extra ? row(...e.extra) : null].filter(Boolean)),
+    e.where.length ? el('div', { className: 'filters' }, e.where.slice(0, 6).map((w) => el('button', { type: 'button', className: 'filter', text: w.name, title: 'Fly there', onClick: () => { close(); gs.flyTo(w.systemId, w.planetId); } }))) : null,
+    el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]),
+  ] : [
+    el('div', { className: 'entry-art' }, [el('span', { className: 'unknown big' })]),
+    el('h2', { text: 'Not yet found' }),
+    para(e.hint),
+    el('dl', { className: 'facts' }, [row('How common', e.rarity)]),
+    el('div', { className: 'actions' }, [button('Close', close, { kind: 'primary' })]),
+  ]), { className: 'entry-dialog' });
+}
+
+const figure = (gs, track, found, item) => el('button', {
+  type: 'button', className: `codex-entry${found ? '' : ' missing'}`, 'aria-label': found ? item.name : 'Not yet found: see a hint', onClick: () => openEntry(gs, track, item, found),
+}, [el('figure', {}, [found ? el('img', { src: item.image(), alt: '' }) : el('span', { className: 'unknown' }), el('figcaption', { text: found ? item.name : '?' })])]);
+
+function catalogueTab(gs) {
+  const { save } = gs;
   const section = (title, track, body) => {
     const items = codexItems(track);
     const n = items.filter((i) => save.codex[track][i.key]).length;
@@ -45,14 +101,14 @@ function catalogueTab(save) {
       body(items),
     ]);
   };
-  const grid = (track) => (items) => el('div', { className: 'codex-grid' }, items.map((i) => figure(save.codex[track][i.key], i)));
+  const grid = (track) => (items) => el('div', { className: 'codex-grid' }, items.map((i) => figure(gs, track, save.codex[track][i.key], i)));
   return [
-    para('Every kind of star, world and life on this chart. Silhouettes are still out there.', 'dim'),
+    para('Tap anything to read about it. Tap a gap for a hint.', 'dim'),
     section('Stars', 'stellar', grid('stellar')),
     section('Planets', 'planetary', grid('planetary')),
     section('Life', 'biological', (items) => el('div', { className: 'life-rows' }, BIOCHEMISTRY_TYPES.map((b) => el('div', { className: 'life-row-cat' }, [
       el('h3', { text: b.label }),
-      el('div', { className: 'codex-grid' }, items.filter((i) => i.key.startsWith(`${b.key}:`)).map((i) => figure(save.codex.biological[i.key], { ...i, name: i.name.split(', ')[1] }))),
+      el('div', { className: 'codex-grid' }, items.filter((i) => i.key.startsWith(`${b.key}:`)).map((i) => figure(gs, 'biological', save.codex.biological[i.key], { ...i, name: i.name.split(', ')[1] }))),
     ])))),
   ];
 }
@@ -89,6 +145,7 @@ function familyTree(gs, family, sampled, detected) {
   const rootX = W / 2;
   const col = family.color;
   const found = isFound(save, family.key);
+  const marked = originProgress(save, seed, family.key).pinpointed;
   const parts = [];
   for (const c of list) {
     const dash = c.ghost ? ' stroke-dasharray="3 5" opacity=".5"' : '';
@@ -116,11 +173,11 @@ function familyTree(gs, family, sampled, detected) {
   }
   parts.push(`<circle cx="${rootX}" cy="${rootY}" r="15" fill="${found ? col : 'none'}" stroke="${col}" stroke-width="2"${found ? '' : ' stroke-dasharray="4 4"'}/>`);
   if (!found) parts.push(`<text x="${rootX}" y="${rootY + 5}" class="t-q" fill="${col}" style="font-size:16px">?</text>`);
-  parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : `${family.label}: origin unknown`)}</text>`);
+  parts.push(`<text x="${rootX}" y="${rootY - 24}" class="t-root" fill="${col}">${esc(found ? `${family.first}, the first` : marked ? `${family.label}: origin on your chart` : `${family.label}: origin unknown`)}</text>`);
   const svg = `<svg viewBox="0 0 ${W} ${leafY + 104}" width="${W}" height="${leafY + 104}" role="img" aria-label="${esc(family.label)} family tree">${parts.join('')}</svg>`;
   const q = originProgress(save, seed, family.key);
   return el('section', { className: 'tree' }, [
-    el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : `${q.count} of ${q.needed} bearings` })]),
+    el('header', {}, [el('h2', { text: family.label }), el('span', { className: 'dim', text: found ? 'Origin found' : q.deduce ? (q.pinpointed ? 'Origin on your chart' : `${q.bearings} bearing${q.bearings === 1 ? '' : 's'}, ${q.left} star${q.left === 1 ? '' : 's'} left`) : q.pinpointed ? 'Origin on your chart' : `${q.count} of ${q.needed} bearings` })]),
     centred(el('div', { className: 'tree-scroll', html: svg })),
   ]);
 }
@@ -172,26 +229,59 @@ function records(gs) {
       wrap.replaceChildren(choicesEl, para('Your best across every expedition.', 'dim'), recordList(all));
       return;
     }
-    const { stars, planets } = catalogue(gs.save, gs.baseSeedInt);
-    wrap.replaceChildren(...[
-      choicesEl,
-      para('Tap one to fly there.', 'dim'),
-      recordList(runRecords(gs.save, gs.baseSeedInt), (r) => gs.flyTo(r.systemId, r.planetId)),
-      planets.length > 1 ? planetScatter(planets) : null,
-      stars.length > 1 ? starBars(stars) : null,
-      gs.save.track.length > 2 ? resourceLines(gs.save.track) : null,
-    ].filter(Boolean));
+    wrap.replaceChildren(choicesEl, para('Tap one to fly there.', 'dim'), recordList(runRecords(gs.save, gs.baseSeedInt), (r) => gs.flyTo(r.systemId, r.planetId)));
   };
   const choicesEl = choices([{ key: 'run', label: 'This expedition' }, { key: 'all', label: 'All expeditions' }], 'run', draw);
   draw('run');
   return wrap;
 }
 
+// --- Statistics: what the run adds up to ---
+
+const stat = (value, label, note) => el('div', { className: 'stat' }, [el('b', { text: value }), el('span', { text: label }), note ? el('span', { className: 'dim', text: note }) : null]);
+
+function statistics(gs) {
+  const { save, baseSeedInt: seed } = gs;
+  const { stars, planets } = catalogue(save, seed);
+  if (!stars.length) return para('Scan a system or two and the numbers start to add up.', 'dim');
+  const st = save.stats;
+  const scans = Object.keys(save.handTuned).length;
+  const clean = Object.values(save.handTuned).filter((q) => q === 'clean').length;
+  const alive = stars.filter(({ sys }) => ['good', 'clean'].includes(save.scanQuality[sys.id]) && sys.planets.some((p) => p.life));
+  const share = Math.round((alive.length / stars.length) * 100);
+  const luck = st.expectedCollapses - st.collapses;
+  const byStar = STAR_CLASSES.map((c) => ({ label: c.short, n: alive.filter(({ sys }) => sys.star.class === c.key).length })).filter((q) => q.n);
+  const zones = { inner: 'Close in', habitable: 'Temperate zone', outer: 'Far out' };
+  const live = alive.flatMap(({ sys }) => sys.planets.filter((p) => p.life).map((p) => zoneForIndex(p.index, sys.planets.length, sys.star.class)));
+  const byZone = Object.entries(zones).map(([k, label]) => ({ label, n: live.filter((z) => z === k).length }));
+  const map = routeMap(save, seed);
+  return [
+    el('div', { className: 'stats' }, [
+      stat(`${share}%`, 'of scanned systems had life', 'The galaxy averages about 19%'),
+      st.lyByFuel ? stat((st.fuelSpent / st.lyByFuel).toFixed(2), 'fuel per light-year', 'Short hops of 14 ly run near 1.0') : null,
+      scans ? stat(`${Math.round((clean / scans) * 100)}%`, 'of hand-tuned scans were clean', `${clean} of ${scans}`) : null,
+      st.drillPasses ? stat(luck >= 0.5 ? 'Lucky' : luck <= -0.5 ? 'Unlucky' : 'Even', 'with the drill', `${st.collapses} collapse${st.collapses === 1 ? '' : 's'}, ${st.expectedCollapses.toFixed(1)} expected`) : null,
+      stat(String(planets.length), 'worlds scanned', `${(planets.length / stars.length).toFixed(1)} per system`),
+      stat(score(save).toLocaleString('en'), 'points so far', null),
+    ].filter(Boolean)),
+    st.jumpsMade ? el('figure', { className: 'chart-figure' }, [
+      el('figcaption', { className: 'split' }, [el('span', {}, [el('b', { text: 'Your route' }), el('span', { className: 'dim', text: 'Green rings: life sampled. Violet dashes: wormholes.' })]), button('Replay', () => map.play(), { iconName: 'resume' })]), map.node,
+    ]) : null,
+    planets.length > 1 ? planetScatter(planets) : null,
+    stars.length > 1 ? starBars(stars) : null,
+    byStar.length ? bars('Where life turned up, by star', 'Systems with life, among those you scanned well.', byStar, 'systems') : null,
+    live.length ? bars('Where life turned up, by distance from its star', 'Worlds with life.', byZone, 'worlds') : null,
+    save.track.length > 2 ? resourceLines(save.track) : null,
+    gs.global.runs.length ? pastRuns(gs.global.runs, save.gameOver ? null : score(save)) : null,
+  ].filter(Boolean);
+}
+
 export function codex(gs, stage, root) {
-  root.replaceChildren(page('Codex', () => gs.back(), tabs([['catalogue', 'Catalogue'], ['lineage', 'Lineage'], ['records', 'Records']], (k) => {
+  root.replaceChildren(page('Codex', () => gs.back(), tabs([['catalogue', 'Catalogue'], ['lineage', 'Lineage'], ['records', 'Records'], ['statistics', 'Statistics']], (k) => {
     if (k === 'lineage') return lineage(gs);
     if (k === 'records') return records(gs);
-    return catalogueTab(gs.save);
+    if (k === 'statistics') return statistics(gs);
+    return catalogueTab(gs);
   }), { wide: true }));
 }
 
@@ -199,9 +289,32 @@ export function codex(gs, stage, root) {
 
 const KINDS = {
   'scan-long': ['travel', 'scan'], 'scan-close': ['find', 'scan'], sample: ['find', 'life'], harvest: ['mine', 'mine'], jump: ['travel', 'travel'],
-  distress: ['travel', 'danger'], event: ['meet', 'meet'], upgrade: ['mine', 'mine'],
+  distress: ['travel', 'danger'], event: ['meet', 'meet'], upgrade: ['mine', 'mine'], star: ['find', 'scan'], commission: ['find', 'mine'],
 };
 const FILTERS = [['all', 'All'], ['find', 'Discoveries'], ['travel', 'Travel'], ['mine', 'Mining and refits'], ['meet', 'Encounters']];
+
+/** A chapter title from the most memorable thing that happened at a stop. */
+function chapterTitle(entries, sys, first) {
+  const of = (test) => entries.find(test);
+  const last = (text) => text.split(' ').pop();
+  const origin = of((e) => e.type === 'sample' && e.text.startsWith('Found the Origin'));
+  if (origin) return origin.text.includes('carbon') ? 'Where it all began' : 'Another beginning';
+  const won = of((e) => e.type === 'commission' && e.text.startsWith('Commission complete'));
+  const met = of((e) => e.type === 'event');
+  if (met) return met.title || met.text.split(':')[0];
+  const life = of((e) => e.type === 'sample');
+  if (life) return first ? 'Something alive, already' : `The ${life.text.split(' ')[1].toLowerCase()} of planet ${last(life.text)}`;
+  const fell = of((e) => e.type === 'harvest' && e.text.startsWith('Shaft collapsed'));
+  if (fell) return `The shaft on ${/ on (.+?), saved/.exec(fell.text)?.[1].split(' ').pop() || 'the surface'}`;
+  if (of((e) => e.type === 'distress')) return 'A call for help';
+  if (won) return 'As agreed';
+  if (of((e) => e.type === 'star')) return { BH: 'Round the dark', NS: 'Setting the clocks', MAG: 'In the field', SNR: 'What the star left', RG: 'Skimming the giant', WD: 'The diamond', ROGUE: 'Night side', BG: 'Too bright to look at' }[sys?.star.class] || 'A useful star';
+  if (of((e) => e.type === 'upgrade')) return 'A refit';
+  if (first) return 'Setting out';
+  if (of((e) => e.type === 'harvest')) return 'Filling the hold';
+  if (sys && !sys.planets.length) return 'An empty sky';
+  return of((e) => e.type === 'scan-close') ? 'Nothing but rock' : 'Passing through';
+}
 
 /** The journal, grouped by stop: each jump opens a new chapter headed by its star. */
 export function journalList(save, seed) {
@@ -217,7 +330,7 @@ export function journalList(save, seed) {
   stops.push(stop);
   const n = (t) => save.journal.filter((e) => e.type === t).length;
   const hauled = Math.round(save.stats.totalHauled || 0);
-  const summary = el('p', { className: 'voyage' }, [`${save.stats.systemsVisited.length} systems, ${save.stats.lifeFound} species sampled, ${hauled} units hauled and ${n('event')} encounters, over ${save.stats.distanceTraveled.toFixed(0)} light-years.`]);
+  const summary = el('p', { className: 'voyage' }, [`${save.stats.systemsVisited.length} system${save.stats.systemsVisited.length === 1 ? '' : 's'}, ${save.stats.lifeFound} species sampled, ${hauled} units hauled and ${n('event')} encounter${n('event') === 1 ? '' : 's'}, over ${save.stats.distanceTraveled.toFixed(0)} light-years.`]);
   const body = el('div', { className: 'voyage-body' });
   const draw = (filter) => {
     const keep = (e) => filter === 'all' || KINDS[e.type]?.[0] === filter;
@@ -225,17 +338,18 @@ export function journalList(save, seed) {
       const sys = st.systemId && seed !== undefined ? getSystem(seed, st.systemId) : null;
       const rows = [...st.entries].reverse().filter(keep);
       if (filter !== 'all' && !rows.length) return null;
+      const chapter = stops.length - idx;
       return el('section', { className: `stop${idx === 0 ? ' now' : ''}` }, [
         el('header', {}, [
           sys ? el('img', { src: starThumb(sys.star.class, sys.id), alt: '' }) : el('span', { className: 'unknown' }),
-          el('div', {}, [el('h3', { text: sys ? sys.name : 'Unknown' }), el('span', { className: 'dim', text: idx === 0 ? `You are here. ${st.how}.` : st.how })]),
+          el('div', {}, [el('h3', { text: `${chapter}. ${chapterTitle(st.entries, sys, chapter === 1)}` }), el('span', { className: 'dim', text: `${sys ? sys.name : 'Unknown'}. ${idx === 0 && !save.gameOver ? `You are here. ${st.how}.` : `${st.how}.`}` })]),
         ]),
         rows.length ? el('ol', {}, rows.map((e) => {
           const life = e.type === 'sample' && e.planetId ? save.lifeDiscoveries[e.planetId] : null;
           const kind = e.type === 'harvest' && e.text.startsWith('Shaft collapsed') ? 'danger' : KINDS[e.type]?.[1] || 'scan';
           return el('li', { className: `entry k-${kind}` }, [
             el('span', { className: 'entry-icon', html: icon(kind === 'danger' ? 'distress' : e.iconName || 'journal', 15) }),
-            el('span', { className: 'entry-text', text: e.text }),
+            el('span', { className: 'entry-text' }, [e.type === 'event' && e.title ? e.text.slice(e.title.length + 2).replace(/^./, (c) => c.toUpperCase()) : e.text, e.note ? el('small', { text: e.note }) : null, e.changes && Object.keys(e.changes).length ? amounts(e.changes) : null]),
             life ? el('img', { className: 'entry-life', src: lifeThumb(life), alt: '' }) : null,
             el('span', { className: 'entry-cycle', text: `c${e.cycle}` }),
           ]);
@@ -251,7 +365,16 @@ export function journalList(save, seed) {
     draw(k);
   };
   pick('all');
-  return el('div', { className: 'voyage-wrap' }, [summary, strip, body]);
+  const replay = routeOf(save).length > 1 && seed !== undefined ? button('Replay the voyage', () => {
+    const caption = el('p', { className: 'replay-line', 'aria-live': 'polite' });
+    const map = routeMap(save, seed, {
+      height: Math.min(380, window.innerHeight * 0.5),
+      onStop: (i) => { const s = stops[i]; if (s) caption.replaceChildren(el('b', { text: `${i + 1}. ${chapterTitle(s.entries, getSystem(seed, s.systemId), i === 0)}` }), ` ${getSystem(seed, s.systemId)?.name || ''}, cycle ${s.cycle}`); },
+    });
+    dialog((close) => [el('h2', { text: 'The voyage so far' }), map.node, caption, el('div', { className: 'actions' }, [button('Again', () => map.play()), button('Close', close, { kind: 'primary' })])], { className: 'replay' });
+    setTimeout(() => map.play(), 500);
+  }, { iconName: 'resume' }) : null;
+  return el('div', { className: 'voyage-wrap' }, [el('div', { className: 'voyage-top' }, [summary, replay]), strip, body]);
 }
 
 export function journal(gs, stage, root) {
@@ -267,22 +390,6 @@ export function achievements(gs, stage, root) {
       return el('li', { className: on ? 'on' : '' }, [el('span', { className: 'medal', html: icon(a.iconName, 20) }), el('div', {}, [el('b', { text: a.label }), el('span', { className: 'dim', text: a.description })])]);
     })),
   ], { wide: true }));
-}
-
-const HELP = [
-  ['Your goal', 'Carbon life, DNA and RNA alike, came from one world: the Origin. Every carbon species you sample draws a bearing on your chart, and three bearings pin it down.'],
-  ['Other kinds of life', 'Silicon, mirror and polymer life each began somewhere else. Their bearings have their own colours, and two are enough. Finding all four Origins completes the chart.'],
-  ['The galaxy', 'Stars crowd the core and the spiral arms, and thin out between them. Zoom all the way out to see the whole spiral. The buttons in the corner zoom, bring you back to your ship, or show the whole galaxy.'],
-  ['Getting around', 'Drag to move the chart. Scroll or pinch to zoom, all the way from the galaxy down into the system you are in. Tap a star to plan a jump.'],
-  ['Survey, then scan', 'A survey charts the stars around you. A scan reads the system you are in: drag the point on the pad until the static clears. A good match shows life and wormholes. A clean one also enriches deposits, gives hydrogen back and sharpens the bearings you take there. Auto-tune costs extra charge and never does better than good.'],
-  ['Drilling', 'Each pass brings up more and is likelier to collapse the shaft. The haul is only yours once you bring it up, and each planet gets one session. Planets whose deposits your hold has no room for are dimmed.'],
-  ['Staying alive', 'Jumps use fuel, oxygen and food. Modules refill the tanks from your hold: ore becomes fuel, ice becomes oxygen, water becomes food and some oxygen, and fuel becomes charge. They rest when a tank is full.'],
-  ['When you run low', 'Drift for a cycle to let modules work. If no jump is in reach you can call for fuel, three times. If oxygen or food hits zero you have five cycles to fix it.'],
-  ['Upgrades', 'New ones are offered as you visit new systems. They cost hydrogen, from ice, gas giants and encounters.'],
-];
-
-export function help(gs, stage, root) {
-  root.replaceChildren(page('How to play', () => gs.back(), HELP.map(([h, t]) => el('section', { className: 'help' }, [el('h2', { text: h }), para(t)]))));
 }
 
 export function credits(gs, stage, root) {

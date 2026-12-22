@@ -15,7 +15,11 @@ import { chemColor } from './lifeArt.js';
 import { getSystem, getSystemsInRadius, distanceLy } from '../procgen/galaxy.js';
 import { habitableIndexRange } from '../procgen/habitability.js';
 import { maxJumpRangeLy } from '../systems/travel.js';
-import { bearings, knownOrigins, isFound } from '../systems/origin.js';
+import {
+  bearings, knownOrigins, isFound, candidates, deduces, nearness,
+} from '../systems/origin.js';
+import { cluesFor, hintsAtLife } from '../systems/clues.js';
+import { rngFor } from '../procgen/prng.js';
 import {
   galaxyShape, armness, coreFactor, isSpiral,
 } from '../procgen/shape.js';
@@ -27,6 +31,12 @@ const SU = 0.004; // light-years per system unit: a sun-like star is about 2.3 u
 const galaxyMin = (seed) => (isSpiral(seed) ? 0.42 : 1.6);
 const GALAXY_MAX = 64;
 const FONT = '"Albert Sans", system-ui, sans-serif';
+const DISPLAY = 'Forum, Georgia, serif';
+
+// What each kind of star is called as you arrive, for the ones worth announcing.
+const ARRIVAL_NAMES = {
+  BH: 'Black hole', NS: 'Pulsar', MAG: 'Magnetar', SNR: 'Supernova remnant', BIN: 'Two suns', RG: 'Red giant', BG: 'Blue giant', O: 'Blue giant', WD: 'White dwarf', ROGUE: 'Rogue planet',
+};
 const INK = '#060a1a';
 const VELLUM = '#f0e9d6';
 const BRASS = '#e3b35b';
@@ -81,6 +91,9 @@ export function createStage(glCanvas, canvas, gs, handlers) {
   let cargo = null; // a haul rising to the ship, or a collapse spilling it
   let shake = 0;
   let menuLook = 0;
+  let probe = null; // a sampler on its way down
+  let arrival = null; // the entrance of a special star
+  let home = 0; // how close to the Origin the sky feels
   const arrivals = new Map(); // system id -> clock when it lit up
   let detected = { key: '', list: [] };
 
@@ -194,7 +207,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       drawMask();
       renderer.begin(W, H);
       renderer.sky({
-        cam: [camX, camY], half: [W / 2 / (scene === 'menu' ? 26 : s), H / 2 / (scene === 'menu' ? 26 : s)], pan, time: clock, seed: scene === 'menu' ? 4.2 : (gs.baseSeedInt % 997) / 7, mask, tint, focus,
+        cam: [camX, camY], half: [W / 2 / (scene === 'menu' ? 26 : s), H / 2 / (scene === 'menu' ? 26 : s)], pan, time: clock, seed: scene === 'menu' ? 4.2 : (gs.baseSeedInt % 997) / 7, mask, tint, focus, home: scene === 'menu' ? 0 : home,
       });
     }
   }
@@ -260,7 +273,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       g.lineWidth = 1;
       for (const rr of [inner, outer]) { g.beginPath(); g.ellipse(c.x, c.y, rr, rr * tl, 0, 0, 7); g.stroke(); }
       g.setLineDash([]);
-      if (mode === 'system' && !move) text('Habitable zone', c.x, c.y - outer * tl - 7, 'rgba(111,240,192,.85)', 12, 'center', 600);
+      if (mode === 'system' && !move && !arrival) text('Habitable zone', c.x, c.y - outer * tl - 7, 'rgba(111,240,192,.85)', 12, 'center', 600);
     }
     if (mode !== 'planet' || move) {
       for (const p of sys.planets) {
@@ -353,6 +366,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         if (!move && !warp) planetLabel(sys, planet, px, r, reveal, alpha);
       }
     }
+    if (mode === 'system') drawComet(sys, c, su, tl, alpha);
     if (gs.wormholeKnownHere() && mode === 'system') drawWormhole(sys, c, su, tl, alpha);
     drawLocalShip(sys, c, su, tl, alpha);
     if (scanFx) {
@@ -366,6 +380,271 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         g.stroke();
       }
     }
+  }
+
+  /** About a third of systems have a comet. Its tail always points away from the star. */
+  function drawComet(sys, c, su, tl, alpha) {
+    const rng = rngFor(gs.baseSeedInt, sys.id, 'comet');
+    if (!sys.star.stable || !rng.chance(0.36)) return;
+    const a = (systemExtent(sys) * 0.62) * su;
+    const ecc = 0.72;
+    const tiltA = rng.float() * 6.28;
+    // Kepler's equation, two steps is plenty: quick near the star, slow far out
+    const M = clock * 0.055 + rng.float() * 6.28;
+    let E = M + ecc * Math.sin(M);
+    E = M + ecc * Math.sin(E);
+    const ox = a * (Math.cos(E) - ecc);
+    const oy = a * Math.sqrt(1 - ecc * ecc) * Math.sin(E);
+    const x = c.x + ox * Math.cos(tiltA) - oy * Math.sin(tiltA);
+    const y = c.y + (ox * Math.sin(tiltA) + oy * Math.cos(tiltA)) * tl;
+    const d = Math.hypot(x - c.x, y - c.y) || 1;
+    const near = clamp(1.25 - d / (a * 1.7), 0.18, 1);
+    const ux = (x - c.x) / d;
+    const uy = (y - c.y) / d;
+    const len = 26 + 120 * near;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const [bend, w, col] of [[0, 3.5, '170,215,255'], [0.2, 7, '255,236,205']]) {
+      const tx = x + (ux - uy * bend) * len;
+      const ty = y + (uy + ux * bend) * len;
+      const gr = g.createLinearGradient(x, y, tx, ty);
+      gr.addColorStop(0, `rgba(${col},${0.55 * near * alpha})`);
+      gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(x - uy * 1.4, y + ux * 1.4);
+      g.lineTo(tx - uy * w, ty + ux * w);
+      g.lineTo(tx + uy * w, ty - ux * w);
+      g.lineTo(x + uy * 1.4, y - ux * 1.4);
+      g.fill();
+    }
+    g.fillStyle = `rgba(235,246,255,${alpha})`;
+    g.beginPath();
+    g.arc(x, y, 1.6 + near, 0, 7);
+    g.fill();
+    g.restore();
+  }
+
+  /** The drill rig while it works, and the small camp it leaves behind. */
+  function drawSite(planet, x, y, r) {
+    const { save } = gs;
+    const working = save.drill?.planetId === planet.id;
+    const sealed = save.sealedSites[planet.id];
+    if ((!working && !sealed) || probe) return;
+    const gas = planet.class === 'gas-giant' || planet.class === 'ice-giant';
+    const s = clamp(r / 16, 5, 15);
+    g.save();
+    g.translate(x, y);
+    g.rotate(0.62); // standing on the limb, near enough
+    if (gas) {
+      // a scoop on a long tether, bobbing in the cloud tops
+      g.translate(0, Math.sin(clock * 1.4) * s * 0.3);
+      g.fillStyle = sealed === 'collapsed' ? '#6d4a48' : '#c9ccd8';
+      g.beginPath();
+      g.ellipse(0, 0, s * 1.3, s * 0.42, 0, 0, 7);
+      g.fill();
+      g.fillStyle = '#20263c';
+      g.fillRect(-s * 0.9, -s * 0.1, s * 1.8, s * 0.2);
+    } else {
+      g.fillStyle = 'rgba(6,8,18,.5)';
+      g.beginPath();
+      g.ellipse(0, s * 0.1, s * 1.7, s * 0.45, 0, 0, 7);
+      g.fill();
+      if (sealed === 'collapsed') {
+        g.fillStyle = 'rgba(255,122,102,.35)';
+        g.beginPath();
+        g.ellipse(0, 0, s * 0.9, s * 0.25, 0, 0, 7);
+        g.fill();
+      }
+      if (working) {
+        // derrick
+        g.strokeStyle = '#d7dbe6';
+        g.lineWidth = Math.max(1, s * 0.11);
+        g.lineJoin = 'round';
+        g.beginPath();
+        g.moveTo(-s * 0.55, 0); g.lineTo(0, -s * 2); g.lineTo(s * 0.55, 0);
+        for (let i = 1; i < 4; i++) { const w = s * 0.55 * (1 - i / 4); g.moveTo(-w, -s * i * 0.5); g.lineTo(w, -s * i * 0.5); }
+        g.stroke();
+        const bob = beam ? Math.sin(clock * 22) * s * 0.18 : 0;
+        g.strokeStyle = BRASS;
+        g.beginPath(); g.moveTo(0, -s * 1.5 + bob); g.lineTo(0, s * 0.1); g.stroke();
+      }
+      // two huts
+      g.fillStyle = '#aeb4c6';
+      g.beginPath(); g.arc(s * 1.05, 0, s * 0.32, Math.PI, 0); g.fill();
+      g.beginPath(); g.arc(-s * 1.1, s * 0.06, s * 0.24, Math.PI, 0); g.fill();
+    }
+    const on = working ? 0.6 + 0.4 * Math.sin(clock * 7) : Math.max(0, Math.sin(clock * 2.2)) ** 6;
+    g.fillStyle = sealed === 'collapsed' ? `rgba(255,122,102,${on})` : `rgba(255,216,140,${on})`;
+    g.shadowColor = sealed === 'collapsed' ? CORAL : BRASS;
+    g.shadowBlur = 8;
+    g.beginPath(); g.arc(gas ? 0 : working ? 0 : s * 1.05, gas ? -s * 0.5 : working ? -s * 2 : -s * 0.42, Math.max(1.2, s * 0.13), 0, 7); g.fill();
+    g.restore();
+  }
+
+  /** The sampler: drops from the ship, brakes, touches down, drills a core and lifts off again. */
+  function drawProbe(sx, sy, ix, iy, r) {
+    const { k, color } = probe;
+    const down = ease(clamp(k / 0.42, 0, 1));
+    const up = ease(clamp((k - 0.74) / 0.26, 0, 1));
+    const f = down - up;
+    const bow = Math.sin(f * Math.PI) * r * 0.16;
+    const x = lerp(sx, ix, f) + bow;
+    const y = lerp(sy, iy, f) - bow * 0.6;
+    const s = clamp(r / 24, 5, 11);
+    const landed = k > 0.42 && k < 0.74;
+    g.save();
+    if (landed) {
+      const q = (k - 0.42) / 0.32;
+      const glow = Math.sin(q * Math.PI);
+      g.globalCompositeOperation = 'lighter';
+      const gr = g.createRadialGradient(ix, iy, 0, ix, iy, s * 6);
+      gr.addColorStop(0, rgba(color, 0.55 * glow));
+      gr.addColorStop(1, rgba(color, 0));
+      g.fillStyle = gr;
+      g.fillRect(ix - s * 6, iy - s * 6, s * 12, s * 12);
+      for (let i = 0; i < 14; i++) {
+        const p = (q * 1.8 + i / 14) % 1;
+        g.fillStyle = rgba(color, glow * (1 - p));
+        g.beginPath();
+        g.arc(ix + Math.sin(i * 4.1 + p * 5) * s * 1.6 * (1 - p), iy - p * s * 4.4, 1.7, 0, 7);
+        g.fill();
+      }
+      for (let i = 0; i < 2; i++) {
+        const p = (q * 2 + i / 2) % 1;
+        g.strokeStyle = rgba(color, 0.7 * (1 - p));
+        g.lineWidth = 1.5;
+        g.beginPath(); g.ellipse(ix, iy, p * s * 5, p * s * 1.7, 0.6, 0, 7); g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    g.translate(x, y);
+    g.rotate(0.55);
+    // braking burn on the way down, launch burn on the way up
+    const burn = (k > 0.24 && k < 0.43) || (k > 0.73 && k < 0.9) ? 1 : 0;
+    if (burn) {
+      const fl = g.createLinearGradient(0, s * 0.6, 0, s * 3);
+      fl.addColorStop(0, 'rgba(255,240,210,.95)');
+      fl.addColorStop(1, 'rgba(255,130,60,0)');
+      g.fillStyle = fl;
+      g.beginPath(); g.moveTo(-s * 0.35, s * 0.6); g.lineTo(0, s * (2.4 + Math.sin(clock * 50) * 0.4)); g.lineTo(s * 0.35, s * 0.6); g.fill();
+    }
+    g.strokeStyle = '#d7dbe6';
+    g.lineWidth = Math.max(1, s * 0.13);
+    g.beginPath(); g.moveTo(-s * 0.5, s * 0.3); g.lineTo(-s * 0.95, s); g.moveTo(s * 0.5, s * 0.3); g.lineTo(s * 0.95, s); g.stroke();
+    g.fillStyle = '#e8e4d8';
+    g.beginPath(); g.moveTo(-s * 0.6, s * 0.55); g.lineTo(-s * 0.45, -s * 0.5); g.arc(0, -s * 0.5, s * 0.45, Math.PI, 0); g.lineTo(s * 0.6, s * 0.55); g.fill();
+    g.fillStyle = k > 0.6 ? color : '#1b2340';
+    g.beginPath(); g.arc(0, -s * 0.35, s * 0.22, 0, 7); g.fill();
+    g.restore();
+  }
+
+  /** The entrance a special star makes, over the first seconds of an arrival. */
+  function drawArrival() {
+    if (!arrival || scene !== 'flight') return;
+    const { k, cls, name } = arrival;
+    const c = toPx(gs.currentSystem().pos);
+    const D = Math.hypot(W, H);
+    const out = 1 - smooth(0.55, 1, k);
+    const col = starCss(cls);
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    if (cls === 'BH') {
+      // everything falls inward
+      g.globalCompositeOperation = 'source-over';
+      const dark = g.createRadialGradient(c.x, c.y, D * 0.05, c.x, c.y, D * 0.62);
+      dark.addColorStop(0, 'rgba(0,0,0,0)');
+      dark.addColorStop(1, `rgba(0,0,0,${0.92 * out})`);
+      g.fillStyle = dark;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 90; i++) {
+        const f = (i * 0.618 + k * 1.3) % 1;
+        const r = D * 0.6 * (1 - f) ** 1.6 + 20;
+        const a = ((i * 0.7549) % 1) * 6.283 + 5 * f * f;
+        g.strokeStyle = `rgba(255,${170 + (i % 3) * 25},${100 + (i % 5) * 20},${0.75 * out * f})`;
+        g.lineWidth = 1 + f * 1.4;
+        g.beginPath(); g.arc(c.x, c.y, r, a, a + 0.12 + f * 0.5); g.stroke();
+      }
+    } else if (cls === 'NS' || cls === 'MAG') {
+      for (const side of [0, Math.PI]) {
+        const a = clock * (cls === 'NS' ? 5.2 : 2.6) + side;
+        const gr = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, D * 0.7);
+        gr.addColorStop(0, rgba(col, 0.75 * out));
+        gr.addColorStop(1, rgba(col, 0));
+        g.fillStyle = gr;
+        g.beginPath(); g.moveTo(c.x, c.y); g.arc(c.x, c.y, D * 0.7, a - 0.075, a + 0.075); g.fill();
+      }
+      for (let i = 0; i < 4; i++) {
+        const f = (k * 2.4 + i / 4) % 1;
+        g.strokeStyle = rgba(col, 0.55 * (1 - f) * out);
+        g.lineWidth = 2;
+        g.beginPath();
+        if (cls === 'MAG') { g.ellipse(c.x - f * D * 0.2, c.y, f * D * 0.2, f * D * 0.34, 0, 0, 7); g.ellipse(c.x + f * D * 0.2, c.y, f * D * 0.2, f * D * 0.34, 0, 0, 7); } else g.arc(c.x, c.y, f * D * 0.5, 0, 7);
+        g.stroke();
+      }
+    } else if (cls === 'SNR') {
+      for (let i = 0; i < 5; i++) {
+        const r = D * (0.06 + 0.5 * smooth(0, 1, k * 1.15 - i * 0.07));
+        g.strokeStyle = i % 2 ? `rgba(120,230,240,${0.16 * out})` : `rgba(255,120,170,${0.16 * out})`;
+        g.lineWidth = 34 - i * 6;
+        g.beginPath();
+        for (let j = 0; j <= 72; j++) {
+          const a = (j / 72) * Math.PI * 2;
+          const rr = r * (1 + 0.07 * Math.sin(a * 5 + i * 2) + 0.04 * Math.sin(a * 11 - i));
+          g[j ? 'lineTo' : 'moveTo'](c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr);
+        }
+        g.stroke();
+      }
+    } else if (cls === 'ROGUE') {
+      // the lights go out, then your own lamps find it
+      g.globalCompositeOperation = 'source-over';
+      const rad = D * 0.7 * smooth(0.15, 1, k) + 30;
+      const lamp = g.createRadialGradient(c.x, c.y, rad * 0.35, c.x, c.y, rad);
+      lamp.addColorStop(0, 'rgba(2,3,10,0)');
+      lamp.addColorStop(1, `rgba(2,3,10,${0.96 * (1 - smooth(0.7, 1, k))})`);
+      g.fillStyle = lamp;
+      g.fillRect(0, 0, W, H);
+    } else {
+      // giants and close pairs: a wash of light, and long flares
+      const two = cls === 'BIN';
+      const gr = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, D * 0.6);
+      gr.addColorStop(0, rgba(col, 0.6 * out));
+      gr.addColorStop(0.35, rgba(col, 0.22 * out));
+      gr.addColorStop(1, rgba(col, 0));
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+      const n = cls === 'WD' ? 4 : 7;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + (two ? clock * 0.5 : 0.4);
+        const len = D * (0.18 + 0.12 * Math.sin(i * 5.3 + 1)) * smooth(0, 0.35, k) * out;
+        const l = g.createLinearGradient(c.x, c.y, c.x + Math.cos(a) * len, c.y + Math.sin(a) * len);
+        l.addColorStop(0, rgba(two && i % 2 ? '#ff9a6c' : col, 0));
+        l.addColorStop(0.35, rgba(two && i % 2 ? '#ff9a6c' : col, 0.24 * out));
+        l.addColorStop(1, rgba(col, 0));
+        g.strokeStyle = l;
+        g.lineWidth = cls === 'WD' ? 3 : 16;
+        g.lineCap = 'round';
+        g.beginPath(); g.moveTo(c.x, c.y); g.lineTo(c.x + Math.cos(a) * len, c.y + Math.sin(a) * len); g.stroke();
+      }
+    }
+    g.globalCompositeOperation = 'source-over';
+    // its name, set like a chapter heading
+    const show = smooth(0.12, 0.3, k) * (1 - smooth(0.8, 1, k));
+    if (show > 0.01) {
+      const y = clamp(c.y - Math.min(freeH() * 0.34, 210), insets.t + 40, H);
+      g.globalAlpha = show;
+      g.textAlign = 'center';
+      g.shadowColor = INK;
+      g.shadowBlur = 16;
+      g.fillStyle = VELLUM;
+      g.font = `400 ${clamp(W * 0.055, 30, 52)}px ${DISPLAY}`;
+      g.fillText(ARRIVAL_NAMES[cls], c.x, y);
+      g.fillStyle = BRASS;
+      g.font = `600 14px ${FONT}`;
+      g.fillText(name, c.x, y + 24);
+    }
+    g.restore();
   }
 
   /** A soft glow around a star, painted over the scene so it washes gently across nearby worlds. */
@@ -487,8 +766,10 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       y = p.y - r * 0.92 + Math.sin(clock * 0.8) * 3;
       angle = -Math.PI * 0.66;
       light = Math.atan2(c.y - p.y, c.x - p.x);
+      drawSite(planet, p.x + r * 0.5, p.y - r * 0.42, r);
+      if (probe) drawProbe(x, y, p.x + r * 0.5, p.y - r * 0.42, r);
       if (beam) drawBeam(x, y, p.x + r * 0.5, p.y - r * 0.42, size);
-      if (cargo) drawCargo(x, y, p.x + r * 0.5, p.y - r * 0.42, p, r, size);
+      if (cargo && cargo.kind !== 'gather') drawCargo(x, y, p.x + r * 0.5, p.y - r * 0.42, p, r, size);
     } else {
       const a = clock * 0.03 + 2.4;
       const d = (starRadius(sys.star) * 1.5 + 2.4) * su;
@@ -497,6 +778,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       size = clamp(su * 0.75, 5, 13);
       angle = Math.atan2(Math.cos(a) * tl, -Math.sin(a)) + Math.PI / 2;
       light = Math.atan2(c.y - y, c.x - x);
+      if (cargo?.kind === 'gather') drawGather(sys, x, y);
     }
     g.save();
     g.globalAlpha = alpha;
@@ -523,6 +805,31 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     g.moveTo(x - s, y);
     g.lineTo(x + s, y);
     g.stroke();
+  }
+
+  /** Crates streaming in from several planets at once. */
+  function drawGather(sys, sx, sy) {
+    const { k, saved, from } = cargo;
+    const kinds = Object.entries(saved).filter(([, v]) => v >= 0.5).map(([m]) => m);
+    g.save();
+    from.forEach((id, n) => {
+      const planet = sys.planets.find((p) => p.id === id);
+      if (!planet) return;
+      const p = toPx(planetPos(sys, planet));
+      g.strokeStyle = `rgba(143,196,255,${0.35 * Math.sin(Math.PI * k)})`;
+      g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(sx, sy); g.stroke();
+      const own = Object.keys(planet.minerals).filter((m) => kinds.includes(m));
+      for (let i = 0; i < 6; i++) {
+        const f = clamp((k - n * 0.09 - i * 0.055) / 0.42, 0, 1);
+        if (f <= 0 || f >= 1) continue;
+        const e = ease(f);
+        crate(lerp(p.x, sx, e), lerp(p.y, sy, e) - Math.sin(e * Math.PI) * 26, 4.5, CARGO_COLOR[own[i % own.length]] || BRASS, 1);
+      }
+    });
+    g.globalAlpha = clamp((1 - k) * 4, 0, 1) * clamp(k * 5 - 1.5, 0, 1);
+    text(Object.entries(saved).filter(([, v]) => v >= 0.5).map(([m, v]) => `+${Math.round(v)} ${m}`).join('  '), sx, sy - 24 - k * 12, VELLUM, 16, 'center', 600);
+    g.restore();
   }
 
   /** Crates of each mineral: risen to the ship on a haul; on a collapse, most fall back and only some escape. */
@@ -805,25 +1112,34 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     const solved = new Set(known.map((o) => o.family));
     g.save();
     g.globalCompositeOperation = 'lighter';
+    const fade = (b, a) => (solved.has(b.family) ? a * 0.45 : a);
     for (const b of bearings(save, gs.baseSeedInt)) {
       const p = toPx(b.pos);
-      const len = 155 * cam.s;
-      const k = solved.has(b.family) ? 0.45 : 1;
-      const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, len);
-      gr.addColorStop(0, rgba(b.color, 0.2 * k));
-      gr.addColorStop(0.65, rgba(b.color, 0.085 * k));
-      gr.addColorStop(1, rgba(b.color, 0));
+      const near = b.near * cam.s;
+      const len = Math.min(b.far, 155) * cam.s;
+      const gr = g.createRadialGradient(p.x, p.y, near, p.x, p.y, len);
+      gr.addColorStop(0, rgba(b.color, fade(b, 0.13)));
+      gr.addColorStop(0.65, rgba(b.color, fade(b, 0.075)));
+      // a wedge with a known far edge stops there; the others fade out
+      gr.addColorStop(1, rgba(b.color, b.age?.key === 'ancient' ? fade(b, 0.1) : 0));
       g.fillStyle = gr;
       g.beginPath();
-      g.moveTo(p.x, p.y);
+      if (near > 0) g.arc(p.x, p.y, near, b.angle + b.spread, b.angle - b.spread, true); else g.moveTo(p.x, p.y);
       g.arc(p.x, p.y, len, b.angle - b.spread, b.angle + b.spread);
       g.closePath();
       g.fill();
-      g.strokeStyle = rgba(b.color, 0.22 * k);
+      g.strokeStyle = rgba(b.color, fade(b, 0.24));
       g.lineWidth = 1;
       g.stroke();
+      if (near > 0) {
+        // the stretch it has ruled out: just a thread back to the sample
+        g.setLineDash([2, 6]);
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + Math.cos(b.angle) * near, p.y + Math.sin(b.angle) * near); g.stroke();
+        g.setLineDash([]);
+      }
     }
     g.restore();
+    drawCandidates();
     const c = centre();
     const here = gs.currentSystem();
     known.forEach((o, n) => {
@@ -863,6 +1179,33 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       const ly = distanceLy(here.pos, pos);
       text(`${name} ${ly.toFixed(0)} ly`, clamp(x, insets.l + 70, W - insets.r - 70), y + (Math.sin(a) > 0 ? -16 : 26), o.color, 13, 'center', 600);
     });
+  }
+
+  /** The stars that could still be home, once the evidence has thinned them out. */
+  function drawCandidates() {
+    const { save } = gs;
+    if (!deduces(save) || save.originFound) return;
+    const list = candidates(save, gs.baseSeedInt);
+    if (list.length < 2 || list.length > 60) return;
+    g.save();
+    const s = clamp(cam.s * 0.5 + 3.5, 4, 13);
+    for (const c of list) {
+      const p = toPx(c.pos);
+      if (p.x < -20 || p.y < -20 || p.x > W + 20 || p.y > H + 20) continue;
+      const beat = 0.62 + 0.38 * Math.sin(clock * 2.2 + c.pos.x);
+      // surveyed and still standing: solid corners. Not surveyed yet: a faint outline
+      g.strokeStyle = rgba(BIO, c.surveyed ? 0.6 + 0.4 * beat : 0.38);
+      g.lineWidth = c.surveyed ? 2 : 1.1;
+      g.beginPath();
+      g.moveTo(p.x, p.y - s); g.lineTo(p.x + s, p.y); g.lineTo(p.x, p.y + s); g.lineTo(p.x - s, p.y); g.closePath();
+      g.stroke();
+      if (!save.discoveries[c.id]) {
+        g.fillStyle = rgba(BIO, 0.5);
+        g.beginPath(); g.arc(p.x, p.y, 1.6, 0, 7); g.fill();
+        hits.push({ type: 'system', id: c.id, x: p.x, y: p.y, r: 20 });
+      }
+    }
+    g.restore();
   }
 
   // --- the whole galaxy, seen from outside ---
@@ -921,9 +1264,75 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     return out;
   }
 
-  function drawWholeGalaxy(alpha) {
+  /** Motes drifting past at different depths, so panning the chart feels like moving through something. */
+  function drawDust(alpha) {
+    if (reducedMotion()) return;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const n = Math.round(clamp((W * H) / 15000, 24, 80));
+    for (let i = 0; i < n; i++) {
+      const depth = 0.35 + ((i * 0.381) % 1) * 1.1;
+      const wrap = (v, m) => ((v % m) + m) % m;
+      const x = wrap(i * 397.3 - cam.x * cam.s * depth + clock * (3 + depth * 5), W + 60) - 30;
+      const y = wrap(i * 251.9 - cam.y * cam.s * depth + Math.sin(clock * 0.2 + i) * 14, H + 60) - 30;
+      const tw = 0.5 + 0.5 * Math.sin(clock * (0.5 + depth) + i * 2);
+      g.fillStyle = i % 4 ? `rgba(170,190,240,${0.28 * tw * alpha})` : `rgba(255,215,160,${0.34 * tw * alpha})`;
+      g.beginPath(); g.arc(x, y, 0.6 + depth * 0.9, 0, 7); g.fill();
+    }
+    // now and then, something burns up
+    const slot = Math.floor(clock / 9);
+    const f = (clock % 9) / 0.9;
+    if (f < 1) {
+      const sx = ((slot * 0.754) % 1) * W;
+      const sy = ((slot * 0.569) % 1) * H * 0.6;
+      const x = sx + f * 190;
+      const y = sy + f * 70;
+      const l = g.createLinearGradient(x, y, x - 90, y - 33);
+      l.addColorStop(0, `rgba(255,250,235,${0.85 * Math.sin(f * Math.PI) * alpha})`);
+      l.addColorStop(1, 'rgba(255,250,235,0)');
+      g.strokeStyle = l;
+      g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 90, y - 33); g.stroke();
+    }
+    g.restore();
+  }
+
+  const glows = new Map();
+  /** The same arms with no stars or grain in them, soft enough to stretch across the whole screen. */
+  function galaxyGlow() {
+    const seed = gs.baseSeedInt;
+    if (glows.has(seed)) return glows.get(seed);
+    const { R } = galaxyShape(seed);
+    const N = 256;
+    const ext = R * 1.18;
+    const c = document.createElement('canvas');
+    c.width = N;
+    c.height = N;
+    const q = c.getContext('2d');
+    const img = q.createImageData(N, N);
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const gx = ((i + 0.5) / N * 2 - 1) * ext;
+        const gy = ((j + 0.5) / N * 2 - 1) * ext;
+        const disc = Math.max(0, 1 - Math.hypot(gx, gy) / (R * 1.08));
+        const core = coreFactor(gx, gy);
+        const b = Math.min(1, armness(seed, gx, gy) * (0.35 + 0.65 * disc) + core);
+        const k = (j * N + i) * 4;
+        img.data[k] = 120 + 135 * core;
+        img.data[k + 1] = 138 + 70 * core;
+        img.data[k + 2] = 235 - 60 * core;
+        img.data[k + 3] = 255 * b;
+      }
+    }
+    q.putImageData(img, 0, 0);
+    const out = { canvas: c, extLy: ext * GRID_LY };
+    glows.set(seed, out);
+    return out;
+  }
+
+  function drawWholeGalaxy(alpha, glow = false) {
     if (!isSpiral(gs.baseSeedInt) || alpha <= 0.01) return;
-    const { canvas: img, extLy } = galaxyImage();
+    const { canvas: img, extLy } = glow ? galaxyGlow() : galaxyImage();
     const a = toPx({ x: -extLy, y: -extLy });
     const size = extLy * 2 * cam.s;
     g.save();
@@ -937,7 +1346,10 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     const { save } = gs;
     const sys = gs.currentSystem();
     const here = toPx(sys.pos);
-    drawWholeGalaxy(alpha * (1 - smooth(1.2, 4.5, cam.s)));
+    // up close the arms stay on as a soft glow behind the chart
+    drawWholeGalaxy(alpha * (1 - smooth(1.2, 3.2, cam.s)));
+    drawWholeGalaxy(alpha * 0.34 * smooth(1.6, 5, cam.s), true);
+    drawDust(alpha);
     g.save();
     g.globalAlpha = alpha;
     drawBearings();
@@ -973,7 +1385,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     g.beginPath();
     g.arc(here.x, here.y, range, 0, 7);
     g.stroke();
-    const reach = maxJumpRangeLy(save) * cam.s;
+    const reach = maxJumpRangeLy(save, sys.star) * cam.s;
     g.strokeStyle = 'rgba(227,179,91,.6)';
     g.setLineDash([2, 7]);
     g.lineWidth = 1.6;
@@ -1052,6 +1464,13 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       }
       const marks = [];
       if (s.hazard) marks.push(CORAL);
+      // an open ring for a hint of life, filled once a scan confirms it
+      const hint = save.rules >= 4 && !gs.isScanned(id) && !been && hintsAtLife(cluesFor(gs.baseSeedInt, s));
+      if (hint) {
+        g.strokeStyle = BIO;
+        g.lineWidth = 1.5;
+        g.beginPath(); g.arc(p.x - 11, p.y - 9, 3, 0, 7); g.stroke();
+      }
       if (gs.isScanned(id) && save.scanQuality[id] !== 'rough' && s.planets.some((q) => q.life)) {
         marks.push(s.planets.some((q) => q.life && !save.sampledPlanets[q.id]) ? BIO : 'rgba(111,240,192,.45)');
       }
@@ -1190,6 +1609,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         mode = 'system';
         userZoom = 1;
         move = { from: { ...cam }, t: 0, d: quick ? 0.01 : 1.9 };
+        if (ARRIVAL_NAMES[warp.cls] && !quick) arrival = { k: 0, cls: warp.cls, name: warp.name };
         warp.onArrive?.();
       }
     } else {
@@ -1292,7 +1712,10 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     resize();
 
     for (const k of ['l', 'r', 't', 'b']) insets[k] += (insetTarget[k] - insets[k]) * (1 - Math.exp(-dt * 8));
-    for (const [fx, d] of [[surveyFx, 1.5], [scanFx, 1.8], [beam, beam?.d || 1], [cargo, cargo?.d || 1]]) if (fx) fx.k += dt / d;
+    for (const [fx, d] of [[surveyFx, 1.5], [scanFx, 1.8], [beam, beam?.d || 1], [cargo, cargo?.d || 1], [probe, 2.7], [arrival, 3.4]]) if (fx) fx.k += dt / d;
+    if (arrival?.k >= 1) arrival = null;
+    if (probe?.k >= 1) { const f = probe; probe = null; f.done?.(); }
+    if (scene === 'flight' && gs.save) home += (nearness(gs.save, gs.baseSeedInt) - home) * (1 - Math.exp(-dt * 1.2));
     if (cargo?.k >= 1) { const f = cargo; cargo = null; f.done?.(); }
     if (surveyFx?.k >= 1) { const f = surveyFx; surveyFx = null; f.done?.(); }
     if (scanFx?.k >= 1) { const f = scanFx; scanFx = null; f.done?.(); }
@@ -1321,6 +1744,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         if (showing > 0.01) drawGalaxy(showing);
         if (!warp) drawRule(chart);
       }
+      if (arrival && !(warp && !warp.cut)) drawArrival();
       drawWarp();
     } else {
       drawSky();
@@ -1437,6 +1861,9 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       scanFx = null;
       beam = null;
       cargo = null;
+      probe = null;
+      arrival = null;
+      home = nearness(gs.save, gs.baseSeedInt);
       galaxyPos = null;
       galaxyScale = clamp(Math.min(freeW(), freeH()) / (gs.sensorRange() * 2.5), 8, 26);
       mode = gs.view;
@@ -1488,7 +1915,7 @@ export function createStage(glCanvas, canvas, gs, handlers) {
     jump(fromPos, target, { onArrive, onDone }) {
       const d = distanceLy(fromPos, target.pos) || 1;
       warp = {
-        t: 0, from: fromPos, to: { ...target.pos }, start: { ...cam }, dx: (target.pos.x - fromPos.x) / d, dy: (target.pos.y - fromPos.y) / d, pan: 0, power: 0, flash: 0, color: starCss(target.star.class), onArrive, onDone,
+        t: 0, from: fromPos, to: { ...target.pos }, start: { ...cam }, dx: (target.pos.x - fromPos.x) / d, dy: (target.pos.y - fromPos.y) / d, pan: 0, power: 0, flash: 0, color: starCss(target.star.class), cls: target.star.class, name: target.name, onArrive, onDone,
       };
       move = null;
     },
@@ -1501,7 +1928,23 @@ export function createStage(glCanvas, canvas, gs, handlers) {
       scanFx = { k: 0, done };
     },
     drill(done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 0.85, color: BRASS, debris: true, done }; },
-    sample(life, done) { beam = { k: 0, d: reducedMotion() ? 0.05 : 1.3, color: chemColor(life.biochemistry), done }; },
+    sample(life, done) {
+      if (reducedMotion()) { done?.(); return; }
+      probe = { k: 0, color: chemColor(life.biochemistry), done };
+    },
+    /** Zooms the chart to hold every star that still fits, or the bearings if there are too many. */
+    showCandidates() {
+      const list = deduces(gs.save) ? candidates(gs.save, gs.baseSeedInt) : [];
+      if (!list.length || list.length > 60) { this.overview(); return; }
+      const here = gs.currentSystem().pos;
+      const xs = [here.x, ...list.map((c) => c.pos.x)];
+      const ys = [here.y, ...list.map((c) => c.pos.y)];
+      const span = (v) => Math.max(...v) - Math.min(...v) + 14;
+      galaxyPos = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+      galaxyScale = clamp(Math.min(freeW() / span(xs), freeH() / span(ys)), galaxyMin(gs.baseSeedInt), 22);
+      mode = 'galaxy';
+      move = { from: { ...cam }, t: 0, d: reducedMotion() ? 0.01 : 1.6 };
+    },
     /** The shaft gives way: shake, cracks, and the lost part of the hopper falling back in. */
     collapse(lost, saved, done) {
       if (reducedMotion()) { done?.(); return; }
@@ -1517,7 +1960,14 @@ export function createStage(glCanvas, canvas, gs, handlers) {
         kind: 'haul', k: 0, d: 1.8, lost: {}, saved, done,
       };
     },
-    busy: () => !!(warp || surveyFx || scanFx || beam || cargo),
+    /** Crates from every planet in `from` to the ship. */
+    gather(from, saved, done) {
+      if (reducedMotion()) { done?.(); return; }
+      cargo = {
+        kind: 'gather', k: 0, d: 2.4, lost: {}, saved, from, done,
+      };
+    },
+    busy: () => !!(warp || surveyFx || scanFx || beam || cargo || probe),
     screenPos: (pos) => toPx(pos),
     get hits() { return hits; },
   };

@@ -1,23 +1,46 @@
-import { EVENTS } from '../data/events.js';
+import { EVENTS, FOLLOW_UPS, APPROACH } from '../data/events.js';
 import { EVENT_CHANCE, MODULES } from '../data/constants.js';
 import { rngFor } from '../procgen/prng.js';
 import { getAmount, addAmount, capFor } from './resources.js';
 
-/** Maybe picks an encounter for a first arrival. Seeded, and never repeats until all have been seen. */
-export function rollEvent(save, baseSeedInt, systemId) {
+const THREAD_JUMPS = 3; // how long a thread rests before it can come back
+const THREAD_CHANCE = 0.55;
+
+/** A story thread that is due, oldest first. */
+function dueThread(save) {
+  return Object.entries(save.story)
+    .filter(([, at]) => save.stats.jumpsMade - at >= THREAD_JUMPS)
+    .sort((a, b) => a[1] - b[1])
+    .map(([flag]) => FOLLOW_UPS.find((e) => e.needs === flag))
+    .find((e) => e && !save.seenEvents.includes(e.id)) || null;
+}
+
+/**
+ * Maybe picks an encounter for a first arrival. Seeded, and never repeats
+ * until all have been seen. `originLy` is the distance to the carbon Origin:
+ * the last stretch has its own scenes, and open threads come before new ones.
+ */
+export function rollEvent(save, baseSeedInt, systemId, originLy = Infinity) {
   const rng = rngFor(baseSeedInt, systemId, 'event');
+  const meet = (event) => { save.seenEvents.push(event.id); return { eventId: event.id, systemId }; };
+  if (save.rules >= 4) {
+    if (Object.keys(save.lifeDiscoveries).length) {
+      const scene = [...APPROACH].reverse().find((e) => originLy <= e.within);
+      if (scene && !save.seenEvents.includes(scene.id)) return meet(scene);
+    }
+    const thread = dueThread(save);
+    if (thread && rngFor(baseSeedInt, systemId, 'thread').chance(THREAD_CHANCE)) return { ...meet(thread), thread: true };
+  }
   if (!rng.chance(EVENT_CHANCE)) return null;
   let pool = EVENTS.filter((e) => !save.seenEvents.includes(e.id));
   if (pool.length === 0) {
-    save.seenEvents = [];
+    save.seenEvents = save.seenEvents.filter((id) => !EVENTS.some((e) => e.id === id));
     pool = EVENTS;
   }
-  const event = rng.pick(pool);
-  save.seenEvents.push(event.id);
-  return { eventId: event.id, systemId };
+  return meet(rng.pick(pool));
 }
 
-export const eventById = (id) => EVENTS.find((e) => e.id === id) || null;
+export const eventById = (id) => [...EVENTS, ...FOLLOW_UPS, ...APPROACH].find((e) => e.id === id) || null;
 
 export function canAffordChoice(save, choice) {
   return Object.entries(choice.cost || {}).every(([k, v]) => getAmount(save, k) >= v);
@@ -28,6 +51,7 @@ export function resolveChoice(save, baseSeedInt, pending, index) {
   const choice = eventById(pending.eventId).choices[index];
   const rng = rngFor(baseSeedInt, pending.systemId, 'event', pending.eventId, index);
   const outcome = rng.weightedPick(choice.outcomes);
+  if (choice.flag && save.rules >= 4) save.story[choice.flag] = save.stats.jumpsMade;
   const changes = {};
   const shift = (key, amount) => {
     const before = getAmount(save, key);

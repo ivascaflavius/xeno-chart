@@ -3,6 +3,7 @@
 import { createRenderer } from './gl/renderer.js';
 import { planetLook, starLook } from './looks.js';
 import { drawLife } from './lifeArt.js';
+import { BINARY_COMPANION_ID } from './constants.js';
 
 const SIZE = 144;
 const cache = new Map();
@@ -68,4 +69,47 @@ export function lifeThumb(life) {
   const url = c.toDataURL();
   cache.set(key, url);
   return url;
+}
+
+// --- Large portraits, for one codex entry at a time ---
+
+const BIG = 440;
+const bigCache = new Map();
+/** Renders on its own canvas and lets it go again, so browsing the codex never piles up GL contexts. */
+function portrait(key, color, draw) {
+  if (bigCache.has(key)) return bigCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = BIG;
+  c.height = BIG;
+  const r = createRenderer(c, { preserve: true });
+  if (!r) return flat(color);
+  r.begin(BIG, BIG);
+  draw(r);
+  const url = c.toDataURL();
+  r.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  bigCache.set(key, url);
+  return url;
+}
+
+export function starPortrait(cls) {
+  const look = starLook(cls === 'BIN' ? 'G' : cls, 0.5, cls);
+  return portrait(`s:${cls}`, look.uA, (r) => {
+    if (cls === 'BIN') {
+      r.star(BIG * 0.36, BIG * 0.42, BIG * 0.14, look, { time: 2 });
+      r.star(BIG * 0.66, BIG * 0.6, BIG * 0.11, starLook('M', 0.5, 'twin'), { time: 2 });
+    } else if (cls === 'ROGUE') r.planet(BIG / 2, BIG / 2, BIG * 0.3, planetLook({ id: 'rogue', class: 'ice' }), { light: [-0.75, -0.5, 0.12], time: 2, reveal: 1 });
+    else r.star(BIG / 2, BIG / 2, BIG * { 0: 0.2, 1: 0.1, 2: 0.1, 3: 0.1 }[look.uKind], look, { time: 2 });
+  });
+}
+
+export function planetPortrait(key) {
+  const planet = key === 'hot-jupiter' ? { id: 'codex-hj', class: 'gas-giant', hotJupiter: true } : key === 'binary-planet' ? { id: 'codex-bin', class: 'rocky' } : { id: `codex-${key}`, class: key };
+  const look = planetLook(planet);
+  const opts = { light: [-0.6, -0.45, 0.62], time: 3, reveal: 1 };
+  return portrait(`p:${key}`, look.uA, (r) => {
+    if (key === 'binary-planet') {
+      r.planet(BIG * 0.37, BIG * 0.42, BIG * 0.2, look, opts);
+      r.planet(BIG * 0.71, BIG * 0.64, BIG * 0.14, planetLook({ id: planet.id + BINARY_COMPANION_ID, class: 'dwarf' }), opts);
+    } else r.planet(BIG / 2, BIG / 2, BIG * (look.uRing ? 0.2 : 0.34), look, opts);
+  });
 }

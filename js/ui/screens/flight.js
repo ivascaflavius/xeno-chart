@@ -7,7 +7,14 @@ import {
 } from '../components/kit.js';
 import { getAmount, capFor } from '../../systems/resources.js';
 import { pendingOffers } from '../../systems/upgrades.js';
-import { originProgress, knownOrigins, allProgress } from '../../systems/origin.js';
+import {
+  originProgress, knownOrigins, allProgress, deduces, fitOf,
+} from '../../systems/origin.js';
+import { CLUES } from '../../systems/clues.js';
+import { commissionDef } from '../../systems/commissions.js';
+import { SLINGSHOT_TEXT } from '../../data/starActions.js';
+import { helpButton } from '../help.js';
+import { coachCard, coachStep, markTarget } from '../tutorial.js';
 import { canDrill } from '../../systems/drill.js';
 import { getSystem, distanceLy } from '../../procgen/galaxy.js';
 import { planetDesignation } from '../../procgen/names.js';
@@ -16,6 +23,7 @@ import { planetThumb } from '../../render/thumbs.js';
 import { hasAnyAffordableJump } from '../../systems/travel.js';
 import {
   LONG_RANGE_SCAN_CHARGE_COST, DRILL_OXYGEN_DRAW, CLEAN_SCAN_CHARGE_REFUND, CLEAN_SCAN_HYDROGEN,
+  ORIGIN_MAX_FROM_START_LY, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST,
 } from '../../data/constants.js';
 import { openTuner } from '../tuner.js';
 import { showSpecimen, showOrigin, showEvent } from '../moments.js';
@@ -58,17 +66,52 @@ const USES = {
   ore: 'The refinery turns ore into fuel, about 3 a cycle.',
   ice: 'Electrolysis turns ice into oxygen, plus a little hydrogen.',
   water: 'Hydroponics turns water into food and some oxygen.',
-  hydrogen: 'Hydrogen pays for ship upgrades.',
+  hydrogen: 'Hydrogen pays for upgrades and repairs, and burns as fuel in a pinch.',
 };
+
+/** The hold at a glance, under the tanks. Opens the ship page. */
+function holdStrip(gs) {
+  const { save } = gs;
+  const list = ['ore', 'ice', 'water', 'hydrogen'];
+  return el('button', {
+    type: 'button', className: 'hold-strip', title: 'In the hold', 'aria-label': `In the hold: ${list.map((k) => `${Math.round(getAmount(save, k))} ${k}`).join(', ')}`, onClick: () => gs.show('SHIP'),
+  }, list.map((k) => {
+    const v = getAmount(save, k);
+    return el('span', { className: `hold res-${k}${v < 0.5 ? ' none' : ''}` }, [
+      el('span', { html: icon(k, 13) }), el('b', { text: String(Math.round(v)) }),
+      el('i', { style: `--f:${Math.min(1, v / capFor(save, k))}` }),
+    ]);
+  }));
+}
+
+/** Choosing a commission: three on offer, none required. */
+function commissionDialog(gs, onDone) {
+  dialog((close) => [
+    el('h2', { text: 'Take a commission?' }),
+    para('An extra goal for this run, worth 150 points. You can pick one before your first jump, or fly without.', 'dim'),
+    el('div', { className: 'event-choices' }, gs.commissionOffer().map((c) => button(c.label, () => { gs.takeCommission(c.key); close(); onDone(); }, { note: c.text }))),
+    el('div', { className: 'actions' }, [button('Not this time', close, { kind: 'quiet' })]),
+  ], { className: 'commissions' });
+}
+
+function commissionFact(save) {
+  if (!save.commission) return null;
+  const def = commissionDef(save.commission.key);
+  const { state } = save.commission;
+  const p = def.progress?.(save);
+  const value = state === 'done' ? 'Complete' : state === 'failed' ? 'Lost' : p ? `${Math.min(p[0], p[1])} of ${p[1]}` : 'On track';
+  return el('div', { className: `commission ${state}` }, [el('b', { text: def.label }), el('span', { className: 'dim', text: def.text }), el('span', { className: 'num', text: value })]);
+}
 const SAFE_RISK = 0.2;
 
 function questStrip(gs, stage) {
   const all = allProgress(gs.save, gs.baseSeedInt);
   const q = all[0];
   let label = `${q.count} of ${q.needed} bearings to the Origin`;
+  if (q.deduce) label = q.bearings ? `${plural(q.left, 'star')} could be the Origin` : 'Find life to take a bearing';
   if (q.pinpointed) {
     const d = distanceLy(gs.currentSystem().pos, getSystem(gs.baseSeedInt, gs.originId()).pos);
-    label = d < 0.5 ? 'You are at the Origin' : `Origin found on chart, ${d.toFixed(0)} ly away`;
+    label = d < 0.5 ? 'You are at the Origin' : `Origin on your chart, ${d.toFixed(0)} ly away`;
   }
   if (q.found) label = 'Origin sampled';
   const side = all.slice(1).filter((f) => f.count || f.found);
@@ -76,13 +119,19 @@ function questStrip(gs, stage) {
     className: `quest${q.pinpointed ? ' hot' : ''}`,
     type: 'button',
     onClick: () => dialog((close) => [
-      el('h2', { text: 'Find the Origin' }),
+      el('div', { className: 'title-row' }, [el('h2', { text: 'Find the Origin' }), helpButton('goal')]),
       para('Every carbon-based species here, DNA or RNA, descends from one world. Find it to complete your chart.'),
-      para('Sample life to draw a bearing: a cone on your chart that always contains the Origin of that kind of life. Advanced life, RNA life and hand-tuned scans give narrower cones. Where three cones cross, you will find it.'),
-      para('Silicon, mirror and polymer life did not come from there. Each began somewhere else, usually far away, and two of their bearings are enough to find it. Their cones have their own colours. These hunts are optional and worth a big bonus.'),
-      el('dl', { className: 'facts' }, all.map((f) => fact(LIFE_NAMES[f.family], f.found ? 'Found' : f.pinpointed ? 'On your chart' : `${f.count} of ${f.needed} bearings`))),
+      ...(q.deduce ? [
+        para('Each sample draws a wedge that always contains it. Diamonds on the chart are the stars that still fit. Survey them, scan them, and take more samples until one is left.'),
+        el('ul', { className: 'help-facts' }, [
+          el('li', { text: 'It circles a living star.' }), el('li', { text: 'It has exactly three planets.' }), el('li', { text: `It is within ${ORIGIN_MAX_FROM_START_LY} light-years of where you set out.` }),
+        ]),
+      ] : [para('Sample life to draw a bearing: a wedge on your chart that always contains the Origin of that kind of life. Advanced life, RNA life and hand-tuned scans give narrower wedges. Three of them mark it.')]),
+      el('dl', { className: 'facts' }, all.map((f) => fact(LIFE_NAMES[f.family], f.found ? 'Found' : f.pinpointed ? 'On your chart' : f.deduce ? (f.bearings ? `${plural(f.bearings, 'bearing')}, ${plural(f.left, 'star')} left` : 'No bearings yet') : `${f.count} of ${f.needed} bearings`))),
+      para('Silicon, mirror and polymer life each began somewhere else. Two bearings mark the spot, and each is worth a big bonus.', 'fine'),
+      commissionFact(gs.save),
       el('div', { className: 'actions' }, [
-        button('Show me the bearings', () => { close(); gs.focus('galaxy'); stage.overview(); }),
+        button(q.deduce && q.bearings ? 'Show me the stars' : 'Show me the bearings', () => { close(); gs.focus('galaxy'); stage.showCandidates(); }),
         button('Got it', close, { kind: 'primary' }),
       ]),
     ]),
@@ -92,6 +141,7 @@ function questStrip(gs, stage) {
     ...side.map((f) => el('span', { className: `side-pips fam-${f.family}`, title: `${LIFE_NAMES[f.family]}: ${f.found ? 'found' : `${f.count} of ${f.needed}`}` }, Array.from({ length: f.needed }, (_, i) => el('i', { className: f.found || i < f.count ? 'on' : '' })))),
   ]);
 }
+
 const LIFE_NAMES = {
   carbon: 'Carbon life', silicon: 'Silicon life', mirror: 'Mirror life', polymer: 'Polymer life',
 };
@@ -107,11 +157,12 @@ function alertFor(gs) {
   }
   if (save.stranded) {
     const left = gs.beaconMax() - save.distressBeaconsUsed;
+    if (gs.canBurn()) return { text: 'Not enough fuel to jump. There is hydrogen in the hold, and it burns.', act: 'burn' };
     if (getAmount(save, 'ore') > 0.5) return { text: 'Not enough fuel to jump. Drift a cycle and the refinery will turn your ore into fuel.', act: 'drift' };
     if (left > 0) return { bad: true, text: `Not enough fuel to jump. ${plural(left, 'distress beacon')} left.`, act: 'beacon' };
     return { bad: true, text: 'Not enough fuel to jump, and no beacons left. Look for ore here.' };
   }
-  if (save.moduleDisabled) return { text: `Your ${save.moduleDisabled.key} is offline for ${plural(save.moduleDisabled.cyclesLeft, 'more cycle')}.` };
+  if (save.moduleDisabled) return { text: `Your ${save.moduleDisabled.key} is offline for ${plural(save.moduleDisabled.cyclesLeft, 'more cycle')}.`, act: gs.canRepair() ? 'repair' : null };
   return null;
 }
 
@@ -151,13 +202,16 @@ export function render(gs, stage, root) {
     if (gs.offersAnnounced === undefined) gs.offersAnnounced = offers;
     gs.offersAnnounced = Math.min(gs.offersAnnounced, offers);
     hud.replaceChildren(...[
-      el('div', { className: 'gauges' }, ['fuel', 'charge', 'oxygen', 'food'].map((k) => gauge(save, k))),
+      el('div', { className: 'stores' }, [
+        el('div', { className: 'gauges' }, ['fuel', 'charge', 'oxygen', 'food'].map((k) => gauge(save, k))),
+        holdStrip(gs),
+      ]),
       questStrip(gs, stage),
       offers ? el('button', { className: 'upgrade-pill', type: 'button', 'aria-label': offers > 1 ? `${offers} upgrades ready` : 'Upgrade ready', onClick: () => gs.show('SHIP') }, [el('span', { html: icon('settings', 16) }), el('span', { className: 'pill-long', text: offers > 1 ? `${offers} upgrades ready` : 'Upgrade ready' }), el('span', { className: 'pill-short', text: String(offers) })]) : null,
       el('nav', { className: 'tools' }, [
         iconOnly('ship', offers ? 'Ship: upgrade ready' : 'Ship', () => gs.show('SHIP'), { badge: offers > 0 }),
-        iconOnly('codex', 'Codex', () => gs.show('CODEX'), { className: 'desk' }),
-        iconOnly('journal', 'Journal', () => gs.show('JOURNAL'), { className: 'desk' }),
+        iconOnly('codex', 'Codex', () => gs.show('CODEX')),
+        iconOnly('journal', 'Journal', () => gs.show('JOURNAL')),
         iconOnly('menu', 'Menu', () => gs.show('PAUSED')),
       ]),
     ].filter(Boolean));
@@ -180,7 +234,8 @@ export function render(gs, stage, root) {
       if (r.quality === 'clean' && !r.auto) toast({ tier: 'notable', title: r.streak > 1 ? `Clean signal, ${r.streak} in a row` : 'Clean signal', body: `${CLEAN_SCAN_CHARGE_REFUND} charge and ${CLEAN_SCAN_HYDROGEN} hydrogen back, richer deposits, sharper bearings`, iconName: 'scan' });
       else if (r.quality === 'good' && !r.auto) toast({ tier: 'minor', title: 'Good signal', body: 'Bearings from here will be sharper', iconName: 'scan' });
       for (const f of r.finds) toast({ tier: f.rare ? 'notable' : 'minor', title: f.label, body: 'New in your codex', iconName: f.track === 'stellar' ? 'star' : 'planet' });
-      if (r.life) toast({ tier: 'rare', title: r.life === 1 ? 'Life signs' : `Life signs on ${r.life} worlds`, body: 'Look for the green mark', iconName: 'dna' });
+      if (gs.currentSystem().isOrigin && deduces(save)) toast({ tier: 'rare', title: 'It is here', body: 'Every wedge, every sample, all of it points at this star', iconName: 'lineage' });
+      else if (r.life) toast({ tier: 'rare', title: r.life === 1 ? 'Life signs' : `Life signs on ${r.life} worlds`, body: 'Look for the green mark', iconName: 'dna' });
       if (r.wormhole) toast({ tier: 'rare', title: 'Wormhole', body: 'At the edge of the system', iconName: 'wormhole' });
       if (r.finds.length || r.life) { playStinger(r.life ? 'rare' : 'minor'); vibrateForTier(r.life ? 'rare' : 'minor'); }
     });
@@ -196,7 +251,7 @@ export function render(gs, stage, root) {
     clearToasts();
     during((done) => stage.jump(r.fromPos, r.target, { onArrive: () => { root.classList.remove('warping'); again(); }, onDone: done }), () => {
       root.classList.remove('warping');
-      if (r.target.isOrigin) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
+      if (r.target.isOrigin && originProgress(save, gs.baseSeedInt).pinpointed) toast({ tier: 'rare', title: 'This is it', body: 'Every bearing ends here', iconName: 'lineage' });
       if (save.pendingEvent) showEvent(gs, again);
       const offers = pendingOffers(save);
       if (offers > (gs.offersAnnounced || 0)) {
@@ -222,6 +277,7 @@ export function render(gs, stage, root) {
     playDrillCue(gs.drillPreview(planet).pass);
     during((done) => stage.drill(done), () => {
       const r = gs.drillPass(planet);
+      if (r.vein) toast({ tier: 'notable', title: 'Rich vein', body: `${Object.entries(r.gain).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ')} in one pass`, iconName: 'ore' });
       if (r.ok && !r.collapsed && !save.gameOver) next?.();
       if (r.collapsed) {
         playCollapseCue();
@@ -239,7 +295,7 @@ export function render(gs, stage, root) {
   function drillSafe(planet) {
     const step = () => drill(planet, () => {
       const v = gs.drillPreview(planet);
-      if (save.drill && !v.blocked && v.risk <= SAFE_RISK && gs.screen === 'FLIGHT' && gs.selectedPlanetId === planet.id) step();
+      if (save.drill && !v.blocked && !v.vein && v.risk <= SAFE_RISK && gs.screen === 'FLIGHT' && gs.selectedPlanetId === planet.id) step();
     });
     step();
   }
@@ -255,7 +311,31 @@ export function render(gs, stage, root) {
     again();
   }
 
+  /** Every safe site in the system, in one go. */
+  function fill(plan) {
+    const r = gs.fillHold();
+    if (!r.ok || save.gameOver) return;
+    const list = (map) => Object.entries(map).filter(([, v]) => v >= 0.5).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ');
+    during((done) => stage.gather(plan.sites.map((s) => s.planet.id), r.hauled, done), () => {
+      playHarvestCue();
+      toast({ tier: r.collapses ? 'notable' : 'minor', title: r.collapses ? 'Hold filled, with one shaft lost' : 'Hold filled', body: `${list(r.hauled) || 'Nothing'} from ${plural(r.sites, 'planet')}${r.collapses ? `. Lost ${list(r.lost)}` : ''}`, iconName: 'cargo' });
+    });
+    playDrillCue(1);
+  }
+
+  function useStar() {
+    const r = gs.useStar();
+    if (!r.ok) return;
+    playStinger('notable');
+    toast({ tier: 'notable', title: r.fix ? 'Bearings sharpened' : 'Worth the detour', body: r.fix ? 'Every wedge on your chart just got narrower' : Object.entries(r.changes).map(([k, v]) => `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))} ${k}`).join(', '), iconName: 'star' });
+    again();
+  }
+
+  const scanNow = () => { if (gs.view !== 'system') gs.focus('system'); openTuner(gs, scan); };
+
   const act = {
+    burn: () => { if (gs.burnHydrogen().ok) { playHarvestCue(); toast({ tier: 'minor', title: 'Burned hydrogen', body: `+${BURN_HYDROGEN_FUEL} fuel`, iconName: 'fuel' }); } again(); },
+    repair: () => { if (gs.repairModule().ok) { playStinger('minor'); toast({ tier: 'minor', title: 'Module repaired', iconName: 'settings' }); } again(); },
     drift: () => { gs.drift(); again(); },
     beacon: () => { if (gs.beacon().ok) { playDistressCue(); toast({ tier: 'notable', title: 'Help arrived', body: '+10 fuel', iconName: 'beacon' }); } again(); },
   };
@@ -265,14 +345,37 @@ export function render(gs, stage, root) {
     if (!a) return null;
     return el('div', { className: `alert${a.bad ? ' bad' : ''}` }, [
       para(a.text),
-      a.act ? button(a.act === 'drift' ? 'Drift 1 cycle' : 'Send beacon', act[a.act], { kind: a.act === 'beacon' ? 'danger' : '', disabled: locked }) : null,
+      a.act ? button({ drift: 'Drift 1 cycle', beacon: 'Send beacon', burn: 'Burn hydrogen', repair: 'Repair it now' }[a.act], act[a.act], {
+        kind: a.act === 'beacon' ? 'danger' : '', disabled: locked, note: { burn: amounts({ hydrogen: -BURN_HYDROGEN_COST, fuel: BURN_HYDROGEN_FUEL }), repair: amounts({ hydrogen: -REPAIR_HYDROGEN_COST }) }[a.act],
+      }) : null,
     ]);
   }
 
-  const head = (title, sub, back) => el('div', { className: 'dock-head' }, [
+  const head = (title, sub, back, extra = null) => el('div', { className: 'dock-head' }, [
     back ? iconOnly('back', back[0], back[1], { className: 'small' }) : null,
-    el('div', {}, [el('h2', { text: title }), sub ? para(sub, 'dim') : null]),
+    el('div', { className: 'dock-title' }, [el('h2', { text: title }), sub ? para(sub, 'dim') : null]),
+    extra,
   ]);
+  const lit = (node, key) => { node.dataset.coach = key; return node; };
+
+  /** What the survey picked up, as small labelled marks. */
+  const clueRow = (id) => {
+    const list = gs.clues(id);
+    if (!list.length || gs.isScanned(id)) return null;
+    return el('div', { className: 'clues' }, [
+      ...list.map((c) => el('span', { className: `clue clue-${c}` }, [el('span', { html: icon(CLUES[c].iconName, 14) }), CLUES[c].label])),
+      para(CLUES[list[0]].text, 'fine'),
+    ]);
+  };
+
+  /** Whether a star could be the Origin, and why not. */
+  const fitRow = (id) => {
+    const q = originProgress(save, gs.baseSeedInt);
+    if (!q.deduce || !q.bearings || q.pinpointed || q.found) return null;
+    const fit = fitOf(save, gs.baseSeedInt, id);
+    if (!fit.fits) return para(`Not the Origin. ${fit.reason}`, 'fine');
+    return el('p', { className: 'fit' }, [el('i'), fit.sure ? 'Could be the Origin: right star, three planets, inside every wedge.' : 'Could be the Origin. A survey would show its star and planets.']);
+  };
 
   function galaxyHome() {
     const sys = gs.currentSystem();
@@ -280,15 +383,23 @@ export function render(gs, stage, root) {
     const canSurvey = fresh > 0 && getAmount(save, 'charge') >= LONG_RANGE_SCAN_CHARGE_COST;
     const scanned = gs.isScanned();
     let hint;
-    if (!scanned && fresh && save.stats.systemsVisited.length === 1) hint = 'Start here: enter the system and scan it.';
+    if (!scanned && fresh && save.stats.systemsVisited.length === 1) hint = 'Start here: scan the system you are in.';
     else if (fresh) hint = `${plural(fresh, 'uncharted star')} in range.`;
     else if (!hasAnyAffordableJump(save, gs.baseSeedInt)) hint = '';
     else hint = 'Tap a star to plan a jump.';
-    const enter = button('Enter system', () => gs.focus('system'), { kind: scanned ? '' : 'primary', iconName: 'closeScan' });
+    const canScan = !scanned && sys.planets.length > 0 && getAmount(save, 'charge') >= gs.scanCost();
+    const enter = button('Enter system', () => gs.focus('system'), { kind: scanned || canScan ? '' : 'primary', iconName: 'planet' });
+    const listen = canScan ? lit(button('Scan system', scanNow, { kind: 'primary wide', iconName: 'closeScan', disabled: locked, note: amounts({ charge: -gs.scanCost() }) }), 'scan') : null;
     const look = button('Survey', survey, {
       kind: scanned && canSurvey ? 'primary' : '', iconName: 'scan', disabled: !canSurvey || locked, note: amounts({ charge: -LONG_RANGE_SCAN_CHARGE_COST }),
     });
-    return [head(sys.name, hint), alertNode(), el('div', { className: 'actions' }, [enter, look])];
+    const step = coachStep(gs);
+    const offer = gs.commissionOffer().length && (!step || step.n === 5);
+    return [
+      head(sys.name, hint), alertNode(),
+      offer ? button('Take a commission', () => commissionDialog(gs, again), { kind: 'quiet slim', iconName: 'check', note: 'optional' }) : null,
+      el('div', { className: 'actions' }, [listen, enter, lit(look, 'survey')].filter(Boolean)),
+    ];
   }
 
   function targetCard() {
@@ -311,9 +422,12 @@ export function render(gs, stage, root) {
     return [
       head(known || isOrigin ? sys.name : 'Unknown star', sub, ['Clear', () => gs.focus('galaxy')]),
       known && sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type], 'warn') : null,
+      isOrigin ? null : fitRow(id),
+      clueRow(id),
       el('dl', { className: 'facts' }, facts),
+      gs.currentSystem().star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
       p.canAfford ? null : para('Not enough fuel for this jump.', 'bad'),
-      el('div', { className: 'actions' }, [button(visited ? 'Jump back' : 'Jump', () => jump(id, false), { kind: 'primary', iconName: 'rocket', disabled: !p.canAfford || locked })]),
+      el('div', { className: 'actions' }, [lit(button(visited ? 'Jump back' : 'Jump', () => jump(id, false), { kind: 'primary', iconName: 'rocket', disabled: !p.canAfford || locked }), 'jump')]),
     ];
   }
 
@@ -337,7 +451,7 @@ export function render(gs, stage, root) {
       }
       spent = !liveSample && (!Object.keys(planet.minerals).length || !canDrill(save, planet)) && save.drill?.planetId !== planet.id;
     }
-    return el('button', { className: `planet-row${spent ? ' spent' : ''}`, type: 'button', onClick: () => gs.focus('planet', { planetId: planet.id }) }, [
+    return el('button', { 'data-coach': `planet-${planet.id}`, className: `planet-row${spent ? ' spent' : ''}`, type: 'button', onClick: () => gs.focus('planet', { planetId: planet.id }) }, [
       scanned ? el('img', { src: planetThumb(planet, gs.baseSeedInt), alt: '' }) : el('span', { className: 'unknown' }),
       el('span', { className: 'planet-name' }, [el('b', { text: String.fromCharCode(65 + planet.index) }), el('span', { text: scanned ? (planet.hotJupiter ? 'Hot Jupiter' : planet.label) : 'Unscanned' })]),
       el('span', { className: 'tags' }, tags),
@@ -355,23 +469,39 @@ export function render(gs, stage, root) {
     if (st.massSolar >= 0.01) facts.push(fact('Mass', `${st.massSolar} suns`));
     if (quality) facts.push(fact('Signal', QUALITY_TEXT[quality].replace(' scan', '')));
     const needScan = !quality || quality === 'rough';
+    const plan = needScan ? null : gs.planFill();
     return [
       head(sys.name, sys.star.class === 'ROGUE' ? 'Rogue planet, no star of its own' : `${sys.star.label}, ${plural(sys.planets.length, 'planet')}`, ['Back to chart', () => gs.focus('galaxy')]),
       alertNode(),
-      sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type], 'warn') : null,
+      sys.hazard && !save.upgrades.includes('plating') ? para(HAZARD_TEXT[sys.hazard.type].replace('jumping here costs', 'jumps to this system cost'), 'warn') : null,
+      sys.star.class === 'BH' && save.rules >= 4 ? para(SLINGSHOT_TEXT, 'good') : null,
       el('dl', { className: 'facts' }, facts),
+      starRow(),
       quality === 'rough' ? para('Something is still hidden in the static.', 'warn') : null,
       !quality && sys.planets.length ? para('Scan to learn what these worlds are made of, and whether anything lives here.')
         : sys.planets.length ? el('div', { className: 'planet-list' }, sys.planets.map((p) => planetRow(sys, p))) : para(sys.star.class === 'ROGUE' ? 'It drifts alone. Nothing to land on.' : 'No planets here, just the star.', 'dim'),
       gs.wormholeKnownHere() ? wormholeRow(sys) : null,
       el('div', { className: 'actions' }, [
-        needScan ? button(quality ? 'Scan again' : 'Scan system', () => openTuner(gs, scan), {
+        plan ? lit(button('Fill the hold', () => fill(plan), {
+          iconName: 'harvest', disabled: locked, title: `Works ${plural(plan.sites.length, 'planet')} with safe or nearly safe passes`, note: amounts({ oxygen: -plan.passes, ...plan.gain }),
+        }), 'fill') : null,
+        needScan ? lit(button(quality ? 'Scan again' : 'Scan system', () => openTuner(gs, scan), {
           kind: 'primary', iconName: 'closeScan', disabled: !canScan || locked, note: amounts({ charge: -cost }), title: canScan ? '' : 'Not enough charge. Drift and the reactor will make more.',
-        }) : button('Back to chart', () => gs.focus('galaxy'), { kind: 'primary', iconName: 'map' }),
-      ]),
+        }), 'scan') : lit(button('Back to chart', () => gs.focus('galaxy'), { kind: 'primary', iconName: 'map' }), 'chart'),
+      ].filter(Boolean)),
       needScan && !canScan ? para('Not enough charge. Drifting lets the reactor make more from fuel.', 'warn') : null,
       needScan && !canScan ? button('Drift 1 cycle', act.drift, { disabled: locked, note: amounts({ oxygen: -1, food: -1 }) }) : null,
     ];
+  }
+
+  /** What the star itself is good for. */
+  function starRow() {
+    const a = gs.starAction();
+    if (!a) return null;
+    return el('div', { className: 'star-row' }, [
+      el('div', {}, [el('b', { text: a.label }), para(a.text, 'dim')]),
+      button(a.fix ? 'Sharpen' : 'Do it', useStar, { disabled: !a.ok || locked, title: a.why, note: amounts({ ...Object.fromEntries(Object.entries(a.cost || {}).map(([k, v]) => [k, -v])), ...a.fx }) }),
+    ]);
   }
 
   function wormholeRow(sys) {
@@ -388,19 +518,22 @@ export function render(gs, stage, root) {
     const planet = gs.selectedPlanet();
     const scanned = gs.isScanned();
     const name = planetDesignation(sys.name, planet.index);
+    const n = sys.planets.length;
+    const step = (d) => gs.focus('planet', { planetId: sys.planets[(planet.index + d + n) % n].id });
+    const hop = n > 1 ? el('div', { className: 'hop' }, [iconOnly('back', 'Previous planet', () => { if (!locked) step(-1); }, { className: 'small' }), iconOnly('back', 'Next planet', () => { if (!locked) step(1); }, { className: 'small flip' })]) : null;
     const back = ['Back to system', () => gs.focus('system')];
     if (!scanned) {
       return [
-        head(name, 'Unscanned', back),
+        head(name, 'Unscanned', back, hop),
         para('Too much static to make anything out. Scan the system first.'),
-        el('div', { className: 'actions' }, [button('Scan system', () => { gs.focus('system'); openTuner(gs, scan); }, {
+        el('div', { className: 'actions' }, [button('Scan system', scanNow, {
           kind: 'primary', iconName: 'closeScan', disabled: locked || getAmount(save, 'charge') < gs.scanCost(), note: amounts({ charge: -gs.scanCost() }),
         })]),
       ];
     }
     const st = planetStats(planet);
     const out = [
-      head(name, planet.isOriginWorld ? planet.label : `${planet.hotJupiter ? 'Hot Jupiter' : planet.label}${planet.binaryCompanion ? ', one of a pair' : ''}${planet.moonCount ? `, ${plural(planet.moonCount, 'moon')}` : ''}`, back),
+      head(name, planet.isOriginWorld ? planet.label : `${planet.hotJupiter ? 'Hot Jupiter' : planet.label}${planet.binaryCompanion ? ', one of a pair' : ''}${planet.moonCount ? `, ${plural(planet.moonCount, 'moon')}` : ''}`, back, hop),
       alertNode(),
       el('dl', { className: 'facts' }, [fact('Surface', `${st.surfaceTempK.toLocaleString('en')} K`), fact('Size', `${st.radiusEarth} Earths`)]),
     ];
@@ -409,7 +542,7 @@ export function render(gs, stage, root) {
         ? el('div', { className: 'life-row done' }, [el('b', { text: planet.life.speciesName }), para('Sampled', 'dim')])
         : el('div', { className: 'life-row' }, [
           el('div', {}, [el('b', { text: planet.isOriginWorld ? 'It was here all along' : 'Something lives here' }), para(planet.isOriginWorld ? 'One sample ends this search.' : 'A sample gives a bearing to where its kind began.', 'dim')]),
-          button('Take sample', () => sample(planet), { kind: 'life', iconName: 'dna', disabled: locked }),
+          lit(button('Take sample', () => sample(planet), { kind: 'life', iconName: 'dna', disabled: locked }), 'sample'),
         ]));
     } else if (save.scanQuality[sys.id] === 'rough') out.push(para('A better scan might show whether anything lives here.', 'dim'));
     if (lastHaul?.planetId === planet.id) out.push(haulReport(planet));
@@ -454,21 +587,32 @@ export function render(gs, stage, root) {
     if (active) out.push(el('p', { className: 'hopper-line' }, [el('span', { text: 'In the hopper, not yours until hauled: ' }), amounts(v.hopper, { plain: true })]));
     const pct = Math.round(v.risk * 100);
     if (!v.blocked) {
+      if (v.vein) out.push(el('p', { className: 'vein' }, [el('span', { html: icon('ore', 16) }), 'The bit is singing. A rich vein, right below: a much bigger pass, and a riskier one.']));
       out.push(el('div', { className: 'risk' }, [
         el('span', { text: pct === 0 ? 'Next pass is safe' : `Next pass: ${pct}% chance ${gas ? 'the scoop tears' : 'the shaft collapses'}` }),
         el('span', { className: 'risk-bar' }, [el('i', { style: `width:${Math.max(2, pct)}%`, className: pct >= 28 ? 'high' : pct >= 14 ? 'mid' : '' })]),
       ]));
     } else out.push(para(v.blocked, 'warn'));
     const verb = gas ? 'Skim' : 'Drill';
-    const deeper = button(active ? `${verb} again` : `Start ${gas ? 'skimming' : 'drilling'}`, () => drill(planet), {
+    const deeper = lit(button(active ? `${verb} again` : `Start ${gas ? 'skimming' : 'drilling'}`, () => drill(planet), {
       kind: !active || pct < 28 ? 'primary' : '', iconName: 'harvest', disabled: locked, note: amounts({ ...v.gain, oxygen: -DRILL_OXYGEN_DRAW }),
-    });
-    const haulBtn = active ? button('Haul it up', haul, { kind: v.blocked || pct >= 28 ? 'primary' : '', iconName: 'cargo', disabled: locked, note: amounts(v.hopper) }) : null;
+    }), 'drill');
+    const haulBtn = active ? lit(button('Haul it up', haul, { kind: v.blocked || pct >= 28 ? 'primary' : '', iconName: 'cargo', disabled: locked, note: amounts(v.hopper) }), 'haul') : null;
     // The safe choice sits first once the gamble turns risky.
     out.push(el('div', { className: 'actions drill-actions' }, (pct >= 28 ? [haulBtn, v.blocked ? null : deeper] : [v.blocked ? null : deeper, haulBtn]).filter(Boolean)));
     if (!v.blocked && v.risk <= SAFE_RISK) out.push(button(`${verb} safe passes`, () => drillSafe(planet), { kind: 'quiet', disabled: locked, note: 'stops at 20% risk' }));
-    if (!active) out.push(para(gas ? 'One session per planet. A torn scoop spills most of the hopper.' : 'One session per planet. A collapse spills most of the hopper.', 'fine'));
+    if (!active) out.push(el('div', { className: 'note-row' }, [para(gas ? 'One session per planet. A torn scoop spills most of the hopper.' : 'One session per planet. A collapse spills most of the hopper.', 'fine'), helpButton('drill')]));
     return out;
+  }
+
+  /** Scrolls the card so the control the guide is pointing at can be seen. */
+  function showLit() {
+    const target = dock.querySelector('.lit');
+    if (!target) return;
+    const foot = [...dock.children].at(-1);
+    const cover = foot.matches('.actions') && !foot.contains(target) && getComputedStyle(foot).position === 'sticky' ? foot.offsetHeight : 0;
+    const over = target.getBoundingClientRect().bottom + 12 - (dock.getBoundingClientRect().bottom - cover);
+    if (over > 0) dock.scrollTop += over;
   }
 
   function draw() {
@@ -480,8 +624,12 @@ export function render(gs, stage, root) {
     else content = galaxyHome();
     const scroll = dock.dataset.face === gs.view + gs.selectedPlanetId ? dock.scrollTop : 0;
     dock.dataset.face = gs.view + gs.selectedPlanetId;
-    dock.replaceChildren(...content.filter(Boolean));
+    dock.classList.toggle('guided', !locked && !!coachStep(gs));
+    const coach = locked ? null : coachCard(gs, stage, again);
+    dock.replaceChildren(...[coach, ...content].filter(Boolean));
+    markTarget(gs, root);
     dock.scrollTop = scroll;
+    showLit();
     fit();
   }
 
@@ -492,9 +640,11 @@ export function render(gs, stage, root) {
     const side = d.left > 60; // a column beside the scene, or a sheet under it
     stage.setInsets(side
       ? { l: 0, r: window.innerWidth - d.left, t: Math.min(70, window.innerHeight * 0.16), b: 10 }
-      : { l: 0, r: 0, t: h.bottom, b: window.innerHeight - d.top });
+      : { l: 0, r: gs.view === 'system' ? 52 : 0, t: h.bottom, b: window.innerHeight - d.top }); // clear of the zoom buttons
     zoom.style.bottom = side ? '' : `${Math.round(window.innerHeight - d.top + 12)}px`;
     zoom.classList.toggle('beside', side);
+    // no room for four buttons between the panels: pinching still works
+    zoom.classList.toggle('cramped', !side && d.top - h.bottom < 215);
   }
 
   draw();

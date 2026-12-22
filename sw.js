@@ -1,0 +1,139 @@
+// Keeps the game playable offline.
+//
+// The network comes first, so a player who is online always gets the version
+// that is live, and there is no version number to bump on each release. Every
+// file fetched is kept, and used when there is no connection.
+//
+// FILES is what is stored on the first visit. `npm test` fails if a file is
+// added to the game and not to this list.
+const CACHE = 'xeno-chart';
+const PATIENCE = 4000; // how long a page load waits for the network before going offline
+const OFFLINE_FOR = 20000; // then everything comes from the cache for a while, so versions never mix
+const FILES = [
+  './',
+  'favicon.svg',
+  'manifest.webmanifest',
+  'assets/fonts/albert-sans-latin-ext-wght-normal.woff2',
+  'assets/fonts/albert-sans-latin-wght-normal.woff2',
+  'assets/fonts/forum-latin-400-normal.woff2',
+  'css/styles.css',
+  'js/audio/audioManager.js',
+  'js/audio/hapticsManager.js',
+  'js/audio/music.js',
+  'js/data/commissions.js',
+  'js/data/constants.js',
+  'js/data/events.js',
+  'js/data/lore.js',
+  'js/data/schema.js',
+  'js/data/starActions.js',
+  'js/data/upgrades.js',
+  'js/data/wordBanks.js',
+  'js/main.js',
+  'js/procgen/galaxy.js',
+  'js/procgen/habitability.js',
+  'js/procgen/life.js',
+  'js/procgen/names.js',
+  'js/procgen/origins.js',
+  'js/procgen/planets.js',
+  'js/procgen/prng.js',
+  'js/procgen/shape.js',
+  'js/procgen/stars.js',
+  'js/procgen/stats.js',
+  'js/pwa.js',
+  'js/render/constants.js',
+  'js/render/finaleArt.js',
+  'js/render/gl/renderer.js',
+  'js/render/gl/shaders.js',
+  'js/render/lifeArt.js',
+  'js/render/looks.js',
+  'js/render/shipArt.js',
+  'js/render/stage.js',
+  'js/render/thumbs.js',
+  'js/save/saveManager.js',
+  'js/state/gameState.js',
+  'js/systems/clues.js',
+  'js/systems/commissions.js',
+  'js/systems/drill.js',
+  'js/systems/events.js',
+  'js/systems/hazards.js',
+  'js/systems/modules.js',
+  'js/systems/origin.js',
+  'js/systems/records.js',
+  'js/systems/resources.js',
+  'js/systems/travel.js',
+  'js/systems/upgrades.js',
+  'js/ui/charts.js',
+  'js/ui/components/dom.js',
+  'js/ui/components/icons.js',
+  'js/ui/components/kit.js',
+  'js/ui/components/toast.js',
+  'js/ui/help.js',
+  'js/ui/moments.js',
+  'js/ui/routeMap.js',
+  'js/ui/screens/flight.js',
+  'js/ui/screens/logs.js',
+  'js/ui/screens/menus.js',
+  'js/ui/screens/ship.js',
+  'js/ui/tuner.js',
+  'js/ui/tutorial.js',
+  'assets/icons/icon-32.png',
+  'assets/icons/icon-180.png',
+  'assets/icons/icon-192.png',
+  'assets/icons/icon-512.png',
+  'assets/icons/maskable-192.png',
+  'assets/icons/maskable-512.png',
+  'assets/icons/monochrome-512.png',
+];
+let offlineUntil = 0;
+
+const fresh = (url) => fetch(url, { cache: 'no-cache' });
+const keep = async (request, response) => {
+  if (response.ok && response.type === 'basic') await (await caches.open(CACHE)).put(request, response.clone());
+  return response;
+};
+
+self.addEventListener('install', (e) => {
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(FILES.map(async (f) => { const r = await fresh(f); if (!r.ok) throw new Error(f); await cache.put(f, r); }));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+
+async function answer(request) {
+  const page = request.mode === 'navigate';
+  // The game reads ?seed= itself: every address with one is the same page.
+  const cached = () => caches.match(page ? './' : request, { ignoreSearch: true });
+  if (Date.now() < offlineUntil) { const hit = await cached(); if (hit) return hit; }
+  try {
+    if (!page) return await keep(request, await fresh(request));
+    const late = new Promise((_, no) => { setTimeout(() => no(new Error('slow')), PATIENCE); });
+    const response = await Promise.race([fresh(request.url), late]);
+    return await keep('./', response);
+  } catch (err) {
+    const hit = await cached();
+    if (!hit) throw err;
+    if (page) offlineUntil = Date.now() + OFFLINE_FOR;
+    return hit;
+  }
+}
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method === 'GET' && url.origin === self.location.origin && url.href.startsWith(self.registration.scope)) e.respondWith(answer(e.request));
+});
+
+/** Compares what is live with what is stored. Unchanged files cost a 304 each. */
+async function changed() {
+  const cache = await caches.open(CACHE);
+  const mark = (r) => r?.headers.get('etag') || r?.headers.get('last-modified');
+  const news = await Promise.all(FILES.map(async (f) => {
+    const [now, had] = await Promise.all([fresh(f), cache.match(f)]);
+    return now.ok && mark(now) !== mark(had);
+  }));
+  return news.some(Boolean);
+}
+self.addEventListener('message', (e) => {
+  if (e.data === 'check') e.waitUntil(changed().then((yes) => { if (yes) e.source.postMessage('update-ready'); }, () => {}));
+});

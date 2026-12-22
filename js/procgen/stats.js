@@ -67,7 +67,8 @@ export function planetStats(planet) {
   const range = PLANET_STAT_RANGES[planet.class] || PLANET_STAT_RANGES.rocky;
   const tempRange = planet.hotJupiter ? HOT_JUPITER_TEMP_K : range.tempK;
   return {
-    surfaceTempK: Math.round(lerp(planet.sizeRoll, tempRange)),
+    // Set from the planet's distance to its star; the range only covers bodies outside a system.
+    surfaceTempK: Math.round(planet.tempK ?? lerp(planet.sizeRoll, tempRange)),
     radiusEarth: Number(lerp(planet.sizeRoll, range.radiusEarth).toFixed(2)),
     massEarth: Number(lerp(planet.sizeRoll, range.massEarth).toFixed(2)),
   };

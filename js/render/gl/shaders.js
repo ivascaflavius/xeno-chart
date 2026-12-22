@@ -191,7 +191,7 @@ void main(){
 
 // Drawn into a small texture, then stretched: clouds have no fine detail to lose.
 export const NEBULA_FS = `${NOISE}
-varying vec2 vUv; uniform vec2 uHalf,uCam; uniform float uTime,uSeed; uniform sampler2D uMask; uniform vec3 uTint; uniform float uFocus;
+varying vec2 vUv; uniform vec2 uHalf,uCam; uniform float uTime,uSeed; uniform sampler2D uMask; uniform vec3 uTint; uniform float uFocus,uHome;
 vec3 pal(float t){ return .5+.5*cos(6.2831*(t+vec3(.02,.18,.36))); }
 void main(){
   vec2 w=uCam+vUv*uHalf; vec3 q=vec3(w*.045,uSeed+uTime*.004);
@@ -204,7 +204,13 @@ void main(){
   float m=texture2D(uMask,vec2(vUv.x*.5+.5,vUv.y*.5+.5)).r;
   m=mix(m,.62,uFocus);
   vec3 base=vec3(.012,.018,.052);
-  vec3 col=base+lit*(.11+1.0*m)+vec3(.02,.03,.075)*m;
+  // uncharted space keeps its colour, just quieter; long soft veils run through it
+  float veil=smoothstep(.35,.8,fbm3(vec3(w.x*.016+wp.y*.5,w.y*.028-wp.x*.4,uSeed+uTime*.003)));
+  vec3 veilCol=mix(vec3(.10,.17,.40),mix(vec3(.42,.14,.40),vec3(.08,.38,.42),smoothstep(.35,.65,hue)),smoothstep(.3,.75,wp.y));
+  // pulled far out, the clouds would turn to noise: let them sink back
+  float calm=smoothstep(170.,28.,uHalf.y);
+  vec3 col=base+lit*(.08+.26*calm+.86*m*(.35+.65*calm))+veilCol*veil*(.14+.10*calm+.16*m)*(1.-lane*.5)+vec3(.02,.03,.075)*m;
+  col+=vec3(.10,.95,.68)*uHome*(.05+.32*fil*fil*smoothstep(.3,.7,d));
   col+=uTint*uFocus*.09*exp(-dot(vUv,vUv)*1.4);
   gl_FragColor=vec4(col,1.);
 }`;

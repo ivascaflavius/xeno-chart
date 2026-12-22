@@ -96,24 +96,61 @@ export function planetScatter(planets) {
   });
 }
 
-/** How many of each kind of star you have scanned. */
-export function starBars(stars) {
-  const counts = {};
-  for (const s of stars) counts[s.sys.star.class] = (counts[s.sys.star.class] || 0) + 1;
-  const rows = STAR_CLASSES.filter((c) => counts[c.key]).map((c) => ({ label: c.short, n: counts[c.key] }));
+/** Horizontal bars, one series, each labelled with its value. `unit` names what is counted. */
+export function bars(title, note, rows, unit) {
   const h = Math.max(60, rows.length * 26 + 10);
   const max = Math.max(1, ...rows.map((r) => r.n));
-  const geo = (w) => rows.map((r, i) => ({ ...r, y: 6 + i * 26, x0: 92, x1: 92 + (r.n / max) * (w - 130) }));
-  return frame('Stars you scanned', null, h, (g, w, hh, hover) => {
+  const left = rows.some((r) => r.label.length > 12) ? 122 : 92;
+  const geo = (w) => rows.map((r, i) => ({ ...r, y: 6 + i * 26, x0: left, x1: left + (r.n / max) * (w - left - 38) }));
+  return frame(title, note, h, (g, w, hh, hover) => {
     for (const r of geo(w)) {
-      axisText(g, r.label, 84, r.y + 15, 'right');
+      axisText(g, r.label, left - 8, r.y + 15, 'right');
       g.fillStyle = hover?.label === r.label ? '#f3c979' : BRASS;
-      g.beginPath(); g.roundRect(r.x0, r.y + 3, Math.max(4, r.x1 - r.x0), 16, [0, 4, 4, 0]); g.fill();
+      if (r.n) { g.beginPath(); g.roundRect(r.x0, r.y + 3, Math.max(4, r.x1 - r.x0), 16, [0, 4, 4, 0]); g.fill(); }
       g.fillStyle = INK; g.textAlign = 'left'; g.fillText(String(r.n), r.x1 + 8, r.y + 15);
     }
   }, (x, y, w) => {
     const r = geo(w).find((q) => y >= q.y && y < q.y + 24);
-    return r && { label: r.label, x, y, lines: [r.label, `${r.n} scanned`] };
+    return r && { label: r.label, x, y, lines: [r.label, `${r.n} ${unit}`] };
+  });
+}
+
+/** How many of each kind of star you have scanned. */
+export function starBars(stars) {
+  const counts = {};
+  for (const s of stars) counts[s.sys.star.class] = (counts[s.sys.star.class] || 0) + 1;
+  return bars('Stars you scanned', null, STAR_CLASSES.filter((c) => counts[c.key]).map((c) => ({ label: c.short, n: counts[c.key] })), 'scanned');
+}
+
+/** Score of each finished run, oldest first. `now` adds a line for the run in progress. */
+export function pastRuns(runs, now = null) {
+  const list = runs.slice(-24);
+  const pad = { l: 44, r: 12, t: 16, b: 26 };
+  const top = Math.max(100, now || 0, ...list.map((r) => r.score)) * 1.08;
+  const step = top > 1600 ? 500 : top > 700 ? 250 : 100;
+  const Y = (h, v) => h - pad.b - (v / top) * (h - pad.t - pad.b);
+  const geo = (w) => { const slot = Math.min(56, (w - pad.l - pad.r) / list.length); return list.map((r, i) => ({ r, x: pad.l + i * slot + 1, w: Math.min(28, slot - 2), slot })); };
+  const beaten = now === null ? 0 : runs.filter((r) => now > r.score).length;
+  const best = Math.max(...runs.map((r) => r.score));
+  const note = now === null ? `Best so far: ${best.toLocaleString('en')}. Mint tops found the Origin.` : `This run is ahead of ${beaten} of ${runs.length}. Mint tops found the Origin.`;
+  return frame('Your finished runs, by score', note, 210, (g, w, h, hover) => {
+    g.strokeStyle = GRID; g.lineWidth = 1;
+    for (let v = 0; v <= top; v += step) { g.beginPath(); g.moveTo(pad.l, Y(h, v)); g.lineTo(w - pad.r, Y(h, v)); g.stroke(); axisText(g, String(v), pad.l - 7, Y(h, v) + 4, 'right'); }
+    for (const b of geo(w)) {
+      const y = Y(h, b.r.score);
+      g.fillStyle = hover?.r === b.r ? '#f3c979' : BRASS;
+      g.beginPath(); g.roundRect(b.x, y, b.w, h - pad.b - y, [4, 4, 0, 0]); g.fill();
+      if (b.r.reason === 'origin') { g.fillStyle = MINT; g.beginPath(); g.arc(b.x + b.w / 2, y - 7, 3.5, 0, 7); g.fill(); }
+    }
+    if (now !== null) {
+      g.strokeStyle = INK; g.setLineDash([5, 5]); g.beginPath(); g.moveTo(pad.l, Y(h, now)); g.lineTo(w - pad.r, Y(h, now)); g.stroke(); g.setLineDash([]);
+      g.fillStyle = INK; g.textAlign = 'right'; g.fillText('This run', w - pad.r, Y(h, now) - 6);
+    }
+    axisText(g, 'oldest', pad.l, h - 8, 'left');
+    if (list.length > 3) { const l = geo(w)[list.length - 1]; axisText(g, 'newest', l.x + l.w, h - 8, 'right'); }
+  }, (x, y, w, h) => {
+    const b = geo(w).find((q) => x >= q.x && x < q.x + q.slot);
+    return b && { r: b.r, x: b.x + b.w, y: Math.max(44, Y(h, b.r.score)), lines: [`${b.r.galaxy}: ${b.r.score.toLocaleString('en')}`, `${b.r.jumps} jumps, ${b.r.species} species`, { origin: 'Found the Origin', 'life-support': 'Life support failed', deadlock: 'Ran adrift' }[b.r.reason] || ''] };
   });
 }
 

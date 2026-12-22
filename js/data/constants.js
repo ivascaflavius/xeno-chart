@@ -8,6 +8,9 @@ export const BASE_SENSOR_RANGE_LY = 14;
 
 export const BASE_JUMP_FUEL_COST = 3;
 export const FUEL_COST_PER_LY = 0.8;
+// Past this distance every light-year costs twice as much, so crossing the
+// chart in one leap is possible but rarely wise.
+export const LONG_JUMP_LY = 14;
 export const JUMP_OXYGEN_DRAW = 2;
 export const JUMP_FOOD_DRAW = 3;
 // Drifting (waiting one cycle so modules can work) and each drill pass both
@@ -84,6 +87,14 @@ export const MODULES = {
 };
 
 export const LIFE_SUPPORT_COUNTDOWN_CYCLES = 5;
+
+// Longer jumps take longer, so they use more air and food on top of the base draw.
+export const JUMP_OXYGEN_PER_LY = 1 / 7;
+export const JUMP_FOOD_PER_LY = 1 / 12;
+// Hydrogen as a last resort: burn it for fuel, or to restart a broken module.
+export const BURN_HYDROGEN_COST = 5;
+export const BURN_HYDROGEN_FUEL = 5;
+export const REPAIR_HYDROGEN_COST = 4;
 
 export const RELAXED_PENALTY = {
   sensorRangeMultiplier: 0.7,
@@ -324,6 +335,20 @@ export const LIFE_FAMILIES = [
   },
 ];
 export const SIDE_ORIGIN_SCORE = 250;
+// What every carbon genome agrees on. These are true of every chart, and the
+// player uses them to cross stars off: see systems/origin.js.
+export const ORIGIN_PLANETS = 3;
+export const ORIGIN_MAX_FROM_START_LY = 126;
+// How old a sampled genome is tells roughly how far its kind has drifted.
+export const GENOME_AGES = [
+  { key: 'ancient', label: 'Ancient', near: 0, far: 45 },
+  { key: 'young', label: 'Young', near: 45, far: 260 },
+];
+// Within this distance of the Origin the sky and the music begin to change.
+export const HOME_GLOW_LY = 35;
+// Each pulsar you set your clocks by narrows every bearing.
+export const PULSAR_FIX_SPREAD = 0.7;
+export const PULSAR_FIX_MAX = 3;
 // Hand-tuned scans sharpen the bearings taken in that system.
 export const TUNED_SPREAD = { good: 0.8, clean: 0.55 };
 export const AUTO_TUNE_EXTRA_CHARGE = 4;
@@ -345,6 +370,13 @@ export const CLEAN_SCAN_YIELD_BONUS = 1.25;
 export const DRILL_YIELD = [9, 11, 13, 16, 20, 24];
 export const DRILL_RISK = [0, 0.07, 0.16, 0.28, 0.42, 0.55];
 export const DRILL_COLLAPSE_KEEP = 0.35;
+// Some sites hide a rich vein a few passes down: a far bigger pass, and a riskier one.
+export const VEIN_CHANCE = 0.22;
+export const VEIN_YIELD = 2.2;
+export const VEIN_EXTRA_RISK = 0.12;
+// "Fill the hold" only takes passes at or under this risk, and stops while there is air left.
+export const FILL_MAX_RISK = 0.08;
+export const FILL_OXYGEN_FLOOR = 9;
 
 // --- Upgrades: a new offer of three opens at each of these system counts ---
 export const UPGRADE_MILESTONES = [3, 6, 10, 15, 21, 28, 36, 45, 55, 66];
@@ -361,6 +393,21 @@ export const ASTEROID_FIELD_FUEL_MULTIPLIER = 1.4;
 export const ACHIEVEMENTS = [
   {
     key: 'origin-found', label: 'Where It Began', description: 'Find the Origin of carbon life.', tier: 'landmark', iconName: 'lineage',
+  },
+  {
+    key: 'commission', label: 'As Agreed', description: 'Complete a commission.', tier: 'notable', iconName: 'check',
+  },
+  {
+    key: 'deduced', label: 'Elementary', description: 'Reach the Origin before the chart marks it for you.', tier: 'rare', iconName: 'map',
+  },
+  {
+    key: 'star-work', label: 'Star Turn', description: 'Put a special star to use.', tier: 'minor', iconName: 'star',
+  },
+  {
+    key: 'rich-vein', label: 'Motherlode', description: 'Bring up a rich vein.', tier: 'notable', iconName: 'ore',
+  },
+  {
+    key: 'old-friends', label: 'Old Friends', description: 'Meet someone from an earlier encounter again.', tier: 'notable', iconName: 'info',
   },
   {
     key: 'side-origin', label: 'Not Alone', description: 'Find the Origin of silicon, mirror or polymer life.', tier: 'rare', iconName: 'atom',
@@ -456,7 +503,7 @@ export const HULL_COLORS = [
 // mechanical multiplier pair applied at travel/sensor time, no new subsystems.
 export const SHIP_CLASSES = [
   {
-    key: 'standard', label: 'Standard', description: 'Balanced loadout — no bonuses or penalties.', sensorRangeMultiplier: 1, fuelCostMultiplier: 1,
+    key: 'standard', label: 'Standard', description: 'Balanced, with no strengths and no gaps.', sensorRangeMultiplier: 1, fuelCostMultiplier: 1,
   },
   {
     key: 'scanner', label: 'Scanner-Focused', description: '+25% sensor range; standard fuel costs.', sensorRangeMultiplier: 1.25, fuelCostMultiplier: 1,

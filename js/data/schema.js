@@ -1,13 +1,16 @@
 // Single source of truth for the save shape (§14). Bump SAVE_VERSION and
 // extend validateSave whenever the shape changes.
 
-export const SAVE_VERSION = 3;
-const READABLE_VERSIONS = [1, 2, 3]; // older saves are upgraded on load, see normalizeSave()
+export const SAVE_VERSION = 4;
+const READABLE_VERSIONS = [1, 2, 3, 4]; // older saves are upgraded on load, see normalizeSave()
 export const GLOBAL_VERSION = 1;
 
 export function createEmptySave() {
   return {
     version: SAVE_VERSION,
+    // Which rules this run was started under. Runs from before version 4 finish
+    // under the old ones: bearings reveal the Origin, no veins, old jump costs.
+    rules: 4,
     seed: '',
     galaxyName: '',
     difficulty: 'expedition', // 'relaxed' | 'expedition'
@@ -57,6 +60,16 @@ export function createEmptySave() {
     // { eventId, systemId } while an encounter waits for an answer
     pendingEvent: null,
     seenEvents: [],
+    // Story threads left open by encounters: flag -> jumps made when it was set
+    story: {},
+    // Special stars already used: systemId -> true
+    starsUsed: {},
+    // Pulsar fixes taken; each one sharpens every bearing
+    pulsarFixes: 0,
+    // The commission taken for this run: { key, state: 'active' | 'done' | 'failed' } | null
+    commission: null,
+    // Set when this run is the guided first flight: the last step dismissed by hand
+    tutorial: null,
     // { key, cyclesLeft } | null — set by a hostile intelligent-life encounter (§3, Phase 3)
     moduleDisabled: null,
     stats: {
@@ -71,6 +84,12 @@ export function createEmptySave() {
       totalHauled: 0,
       minOxygen: 30,
       bestStreak: 0,
+      fuelSpent: 0,
+      lyByFuel: 0,
+      wormholeJumps: 0,
+      drillPasses: 0,
+      collapses: 0,
+      expectedCollapses: 0,
     },
     // systemId -> { tier: 'detected' | 'long' | 'close' }
     discoveries: {},
@@ -119,6 +138,10 @@ export function createEmptyGlobal() {
     daily: {},
     // key -> best value across every run, see systems/records.js
     records: {},
+    // One line per finished run, oldest first, for comparisons
+    runs: [],
+    // True once the guided first flight was finished or skipped
+    tutorialDone: false,
     runsStarted: 0,
   };
 }
@@ -130,6 +153,7 @@ function isPlainObject(v) {
 /** Fills in anything an older save lacks, so every reader can rely on the full shape. */
 export function normalizeSave(save) {
   const empty = createEmptySave();
+  if (save.rules === undefined) save.rules = 3;
   if (save.galaxyModel === undefined) save.galaxyModel = 'flat';
   if (save.distressBeaconsUsed === undefined) save.distressBeaconsUsed = save.distressBeaconUsed ? 1 : 0;
   if (save.gameOverReason === undefined) save.gameOverReason = save.gameOver ? 'life-support' : null;

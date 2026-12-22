@@ -8,7 +8,11 @@ import { getAmount, capFor } from '../../systems/resources.js';
 import { getModuleStatuses } from '../../systems/modules.js';
 import { pendingOffers, nextMilestone } from '../../systems/upgrades.js';
 import { UPGRADES } from '../../data/upgrades.js';
-import { SHIP_CLASSES, DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW } from '../../data/constants.js';
+import {
+  SHIP_CLASSES, DRIFT_OXYGEN_DRAW, DRIFT_FOOD_DRAW, BURN_HYDROGEN_COST, BURN_HYDROGEN_FUEL, REPAIR_HYDROGEN_COST,
+} from '../../data/constants.js';
+import { commissionDef } from '../../systems/commissions.js';
+import { helpButton } from '../help.js';
 import { playStinger, playDistressCue } from '../../audio/audioManager.js';
 
 const store = (save, key) => {
@@ -56,16 +60,22 @@ export function render(gs, stage, root) {
       ]),
       offers,
       el('section', {}, [
-        el('h2', { text: 'Modules' }),
+        el('div', { className: 'title-row' }, [el('h2', { text: 'Modules' }), helpButton('supplies')]),
         el('ul', { className: 'modules' }, getModuleStatuses(save).map((m) => el('li', { className: m.disabled ? 'bad' : m.active ? 'on' : '' }, [
           el('span', { className: 'flow', html: `${icon(m.input, 15)}<svg viewBox="0 0 24 10" width="22"><path d="M1 5h20m-5-4 5 4-5 4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>${icon(m.output, 15)}` }),
           el('b', { text: m.label }), el('span', { className: 'dim', text: m.state }),
         ]))),
         el('div', { className: 'actions' }, [
           button('Drift 1 cycle', () => { gs.drift(); draw(); }, { note: amounts({ oxygen: -DRIFT_OXYGEN_DRAW, food: -DRIFT_FOOD_DRAW }), title: 'Wait while the modules work' }),
+          save.rules >= 4 ? button('Burn hydrogen', () => { gs.burnHydrogen(); draw(); }, { disabled: !gs.canBurn(), note: amounts({ hydrogen: -BURN_HYDROGEN_COST, fuel: BURN_HYDROGEN_FUEL }) }) : null,
+          save.moduleDisabled ? button('Repair', () => { gs.repairModule(); draw(); }, { disabled: !gs.canRepair(), note: amounts({ hydrogen: -REPAIR_HYDROGEN_COST }) }) : null,
           button(`Send beacon (${gs.beaconMax() - save.distressBeaconsUsed} left)`, () => { if (gs.beacon().ok) playDistressCue(); draw(); }, { kind: canBeacon ? 'danger' : '', disabled: !canBeacon, title: canBeacon ? '' : 'Only when no jump is within reach' }),
         ]),
       ]),
+      save.commission ? el('section', {}, [
+        el('h2', { text: 'Commission' }),
+        el('div', { className: `commission ${save.commission.state}` }, [el('b', { text: commissionDef(save.commission.key).label }), el('span', { className: 'dim', text: commissionDef(save.commission.key).text }), el('span', { className: 'num', text: { active: 'Under way', done: 'Complete', failed: 'Lost' }[save.commission.state] })]),
+      ]) : null,
       el('section', {}, [
         el('h2', { text: 'Fittings' }),
         el('ul', { className: 'fittings' }, [
@@ -73,7 +83,7 @@ export function render(gs, stage, root) {
           ...save.upgrades.map((k) => UPGRADES.find((u) => u.key === k)).map((u) => el('li', {}, [el('b', { text: u.label }), el('span', { className: 'dim', text: u.effect })])),
         ]),
       ]),
-    ], { wide: true }));
+    ].filter(Boolean), { wide: true }));
   };
   draw();
 }

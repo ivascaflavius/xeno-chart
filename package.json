@@ -1,0 +1,12 @@
+{
+  "name": "xeno-chart",
+  "private": true,
+  "version": "4.0.0",
+  "description": "The search for the first life: a browser game about charting a living galaxy.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node tests/rules.test.mjs",
+    "balance": "node tests/balance.mjs"
+  }
+}

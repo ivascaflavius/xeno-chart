@@ -131,7 +131,7 @@ export function createRenderer(canvas, { preserve = false } = {}) {
       }
     },
     sky({
-      cam, half, pan, time, seed, mask, tint, focus, dim = 1,
+      cam, half, pan, time, seed, mask, tint, focus, dim = 1, home = 0,
     }) {
       const [w, h] = this.view;
       const nw = Math.max(2, Math.round(w / NEBULA_DOWNSCALE));
@@ -152,7 +152,7 @@ export function createRenderer(canvas, { preserve = false } = {}) {
       gl.viewport(0, 0, nw, nh);
       const full = { uCenter: [w / 2, h / 2], uSize: [w / 2, h / 2], uView: [w, h] };
       let u = use('nebula', {
-        ...full, uHalf: half, uCam: cam, uTime: time, uSeed: seed, uTint: tint, uFocus: focus,
+        ...full, uHalf: half, uCam: cam, uTime: time, uSeed: seed, uTint: tint, uFocus: focus, uHome: home,
       });
       bind(u, 'uMask', 1, maskTex);
       draw();

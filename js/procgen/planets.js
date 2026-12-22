@@ -3,7 +3,7 @@ import {
   PLANET_CLASSES, MOON_COUNT_RANGES, BINARY_PLANET_CHANCE, LIFE_FAMILIES, BIOCHEMISTRY_TYPES,
 } from '../data/constants.js';
 import { rollLife } from './life.js';
-import { zoneForIndex } from './habitability.js';
+import { zoneForIndex, habitableIndexRange } from './habitability.js';
 
 const MINERAL_ROLL_RANGES = {
   ore: [20, 60],
@@ -92,7 +92,37 @@ function generateOnePlanet(baseSeedInt, systemId, index, count, star, forceMiner
  * Generate every planet in a system. Pure function of (baseSeedInt, systemId).
  * `isStartSystem` guarantees at least one mineral-bearing planet (§2a).
  */
-export function generatePlanets(baseSeedInt, systemId, star, isStartSystem, originFamily = null) {
+export function generatePlanets(...args) {
+  const [baseSeedInt, systemId, star] = args;
+  return setTemperatures(rollPlanets(...args), baseSeedInt, systemId, star);
+}
+
+// The coolest a scorched class can be and the warmest a frozen one can be, in kelvin.
+const AT_LEAST = { molten: 900, iron: 420 };
+const AT_MOST = {
+  ice: 190, 'ice-giant': 110, dwarf: 120, 'gas-giant': 180, barren: 230,
+};
+
+/**
+ * Surface temperature follows distance from the star: the temperate band sits
+ * near Earth's, every step inward is hotter and every step outward colder.
+ */
+function setTemperatures(planets, baseSeedInt, systemId, star) {
+  if (!planets.length) return planets;
+  const { lo, hi } = habitableIndexRange(planets.length, star.class);
+  const roll = planets.map((_, i) => rngFor(baseSeedInt, systemId, 'planet', i, 'temp').float());
+  for (let i = lo; i <= hi; i++) planets[i].tempK = 304 - (i - lo) * 34 - roll[i] * 28;
+  for (let i = lo - 1; i >= 0; i--) {
+    const least = planets[i].hotJupiter ? 950 : AT_LEAST[planets[i].class] || 0;
+    planets[i].tempK = Math.min(2800, Math.max(least * (1 + roll[i] * 0.2), planets[i + 1].tempK * (planets[i].class === 'super-earth' ? 1.08 + roll[i] * 0.14 : 1.22 + roll[i] * 0.4)));
+  }
+  for (let i = hi + 1; i < planets.length; i++) {
+    planets[i].tempK = Math.max(22, Math.min((AT_MOST[planets[i].class] || 260) * (1 - roll[i] * 0.2), planets[i - 1].tempK * (0.82 - roll[i] * 0.2)));
+  }
+  return planets;
+}
+
+function rollPlanets(baseSeedInt, systemId, star, isStartSystem, originFamily = null) {
   if (originFamily) return generateOriginPlanets(baseSeedInt, systemId, star, originFamily);
 
   // A rogue planet occupies the "star" slot itself — it has no companion
