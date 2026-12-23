@@ -56,7 +56,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       # `npm test` checks that nothing the game needs is missing from this line.
@@ -65,5 +65,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+      # GitHub sometimes needs a moment before it can find what was just uploaded,
+      # so a deploy that fails gets one more try.
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - id: again
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
