@@ -17,8 +17,7 @@ air runs out.
 - Single player, one page, phone, tablet and desktop, mouse and touch.
 - Vanilla HTML, CSS and ES modules. No build step, no runtime dependencies, no
   backend, no accounts, no tracking, no network calls beyond the site itself.
-- Served by GitHub Pages from the repository root under a sub-path, so every path
-  is relative.
+- Served by GitHub Pages under a sub-path, so every path is relative.
 - Nothing happens in real time. The world moves only when the player acts, so a
   closed tab loses nothing.
 
@@ -180,6 +179,8 @@ seeded too, so reloading never rerolls it.
 ```
 js/main.js             wires everything together, no game logic
 js/state/gameState.js  every action. Never touches the DOM
+js/version.js          the version players see
+js/pwa.js              installing and updating
 js/data/               plain data and tuning values
 js/procgen/            the galaxy
 js/systems/            the rules, one topic a file
@@ -199,7 +200,8 @@ js/save/               the only place that touches localStorage for saves
 - **One WebGL context.** Thumbnails come from `renderer.shoot()`.
 - A new file in `js/` goes in `sw.js` and in the preload list of `index.html`. The
   tests say so if it is forgotten.
-- Any unexpected error shows a page with a Reload button, never a blank screen.
+- Any unexpected error shows a page with a Reload button, the version and the
+  message, never a blank screen.
 
 ## 12. Performance
 
@@ -249,11 +251,22 @@ away anything the player has not found.
 - Saved after every action. When that fails, the game says so and offers an export.
 - Export and import are JSON files. A bad file changes nothing.
 
-## 15. Offline
+## 15. Offline and updates
 
 `sw.js` asks the network first, so online players always get the live version, and
-keeps every file for offline play. There is no version number to raise. The
-manifest has no `id` on purpose: it then defaults to `start_url`.
+keeps every file for offline play. The manifest has no `id` on purpose: it then
+defaults to `start_url`.
+
+- **The version** is in `js/version.js`, and shown in Settings, Credits and on the
+  error page. It is not the rules version (§2) or `SAVE_VERSION` (§14).
+- **Noticing an update.** The game asks `sw.js` shortly after it starts, and at most
+  every half hour when the player comes back to the tab or the title screen. A
+  different live version is an update. So is any file whose contents differ, so a
+  forgotten number does no harm. ETags alone prove nothing: GitHub Pages renews
+  them all on every publish.
+- **Offering it.** A bar during a run, once; a button on the title screen and in
+  Settings for as long as it is true. Never by itself, and never while the run is
+  not being saved. Updating stores the whole new version before it reloads.
 
 ## 16. Tests
 
@@ -265,7 +278,8 @@ manifest has no `id` on purpose: it then defaults to `start_url`.
 | `npm run test:browser` | The real page at five sizes, back, saving, a first turn |
 | `npm run check` | All but the full balance |
 
-GitHub runs everything but the full balance on each push. The balance check fails
+GitHub runs everything but the full balance on each push, and publishes `main` only
+when it all passes (`.github/workflows/pages.yml`). The balance check fails
 when the share of wins or a winner's lowest oxygen leaves the range in
 `tests/balance.mjs`. Aim for careful players winning about nine times in ten, and
 running low on air on the way.

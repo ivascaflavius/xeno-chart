@@ -9,6 +9,7 @@ import { help } from './ui/help.js';
 import { nearness } from './systems/origin.js';
 import { startPwa } from './pwa.js';
 import { startBack } from './ui/back.js';
+import { APP_VERSION } from './version.js';
 import { showSaveState } from './ui/saveAlert.js';
 import {
   closeAllDialogs, closeDialog, openDialogs, onDialogs,
@@ -49,7 +50,9 @@ function showFatalError(err) {
   if (!ui || ui.dataset.failed) return;
   ui.dataset.failed = '1';
   ui.className = 'on-page';
-  ui.innerHTML = '<section class="page"><h1>Something broke</h1><p>Your expedition is saved. Reload to pick it up again.</p><button class="btn primary" type="button">Reload</button></section>';
+  ui.innerHTML = '<section class="page"><h1>Something broke</h1><p>Your expedition is saved. Reload to pick it up again.</p><button class="btn primary" type="button">Reload</button><p class="dim report"></p></section>';
+  // Something to quote when reporting it.
+  ui.querySelector('.report').textContent = `Version ${APP_VERSION}. ${err?.message || err || 'Unknown error'}`;
   ui.querySelector('button').addEventListener('click', () => window.location.reload());
 }
 window.addEventListener('error', (e) => showFatalError(e.error || e.message));
@@ -167,7 +170,7 @@ function boot() {
   gs.on('screen', syncBack);
   gs.on('change', syncBack);
   gs.show('MAIN_MENU');
-  loading(stage, () => setTimeout(startPwa, 2500)); // storing the game for offline play can wait until it runs
+  loading(stage, () => setTimeout(() => startPwa({ saved: () => !gs.unsaved }), 2500)); // storing the game for offline play can wait until it runs
   // For the browser console and automated play-throughs.
   window.xeno = { gs, stage };
 }

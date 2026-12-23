@@ -320,15 +320,19 @@ figcaption { font-size: .9rem; line-height: 1.25; }
 .save-bar { top: calc(120px + var(--safe-t)); bottom: auto; border-color: var(--coral); }
 .title-nav { display: flex; justify-content: space-between; width: min(100%, 21rem); }
 .install-chip { position: absolute; z-index: 1; top: calc(16px + var(--safe-t)); right: 18px; display: flex; align-items: center; height: 44px; border: 1px solid rgba(111, 240, 192, .4); border-radius: 22px; background: rgba(12, 18, 44, .84); }
-.install-chip[hidden], .install-setting[hidden] { display: none; }
+.install-chip[hidden], .install-setting[hidden], .update-offer[hidden] { display: none; }
 .install-chip svg { display: block; }
 .install-go { display: flex; align-items: center; gap: .5rem; height: 100%; padding: 0 .3rem 0 1rem; font-weight: 600; }
 .install-go svg { color: var(--bio); }
 .install-go:hover { color: var(--bio); }
 .install-no { display: grid; place-items: center; width: 40px; height: 100%; color: var(--dim); }
 .install-no:hover { color: var(--vellum); }
-.install-setting { display: grid; gap: .7rem; }
-.install-setting .btn { justify-self: start; }
+.install-setting, .version-setting { display: grid; gap: .7rem; }
+.install-setting .btn, .version-setting .btn { justify-self: start; }
+.version-setting p:empty { display: none; }
+.title-actions .update-offer .btn { width: 100%; border-color: var(--bio); }
+.title-actions .update-offer .btn .btn-icon { color: var(--bio); }
+body:is([data-screen="MAIN_MENU"], [data-screen="SETTINGS"]) .new-version { display: none; }
 @media (max-width: 699px) {
   .title-screen { padding: 24px 22px calc(22px + var(--safe-b)); gap: 1.2rem; }
   .title-block h1 { font-size: clamp(2.8rem, 16.6vw, 5.4rem); }

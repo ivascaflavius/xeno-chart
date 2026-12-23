@@ -60,7 +60,7 @@ npm run test:browser     # the real page at five screen sizes
 npm run check            # all but the full balance
 ```
 
-The first three have no dependencies. The browser tests need Playwright, once: `npm install`, then `npx playwright install chromium`. The game itself never uses it. GitHub runs all but the full balance on every push.
+The first three have no dependencies. The browser tests need Playwright, once: `npm install`, then `npx playwright install chromium`, or set `BROWSER=chrome` to use the Chrome you have. The game itself never uses it. GitHub runs all but the full balance on every push.
 
 The tests check, among other things, that the evidence never rules out the real Origin, that no encounter can trap a player, that the same seed and choices always give the same run, and that saves from older versions still load.
 
@@ -76,9 +76,11 @@ These players use only what the map shows, but they never misread it. Expect to 
 
 ## Deploy
 
-The site is the repository root. On GitHub: **Settings → Pages → Deploy from a branch → `main`, `/ (root)`**. All paths are relative, so it also works under another name. If you fork it, change the `og:` addresses in `index.html`.
+A push to `main` is tested, and published only if everything passes (`.github/workflows/pages.yml`). It needs one setting on GitHub: **Settings → Pages → Source → GitHub Actions**. All paths are relative, so it also works under another name. If you fork it, change the `og:` addresses in `index.html`.
 
-If you add a file to `js/`, `css/` or `assets/`, add it to the list in `sw.js` too, and scripts also to the `modulepreload` list in `index.html`. `npm test` tells you if you forget. There is no version number to change: players who are online always get the live version, and anyone with the game already open is offered the update.
+If you add a file to `js/`, `css/` or `assets/`, add it to the list in `sw.js` too, and scripts also to the `modulepreload` list in `index.html`. `npm test` tells you if you forget.
+
+Players who are online always get the live version, and anyone with the game already open is offered the update. Raise the version in `js/version.js`, `package.json` and `package-lock.json` when a release is worth a number (`npm test` checks that they agree). An update without a new number is still noticed, only without a name.
 
 ## Project structure
 
@@ -88,6 +90,8 @@ sw.js                   offline play
 manifest.webmanifest    installing
 css/styles.css          all styles
 js/main.js              wires everything together
+js/version.js           the version players see
+js/pwa.js               installing and updating
 js/state/gameState.js   every action, no DOM
 js/data/                tuning values, encounters, commissions, codex texts, save shape
 js/procgen/             the galaxy, as pure functions of the seed
@@ -98,6 +102,7 @@ js/audio/               synthesized sound and music
 tests/                  rules, balance and browser tests
 tools/serve.mjs         the local web server
 .run/                   run profiles for JetBrains editors
+.github/workflows/      tests and publishing
 specs/specs.md          the design
 ```
 
@@ -105,7 +110,7 @@ Every tunable number is in [`js/data/constants.js`](js/data/constants.js). Run `
 
 ## Credits
 
-Xeno-Voyage is an original concept by [ivascaflavius](https://github.com/ivascaflavius), designed and refined through, and built with the assistance of, Claude Code (Anthropic).
+Xeno-Voyage is an original concept by [Flavius Ivașca](https://github.com/ivascaflavius), designed and refined through, and built with the assistance of, Claude Code (Anthropic).
 
 ## License
 

@@ -27,6 +27,7 @@ import { SCAN_CLEAN_MATCH } from '../js/data/constants.js';
 import * as saveManager from '../js/save/saveManager.js';
 import { bandOf } from '../js/systems/tuning.js';
 import { createQuality, ratios } from '../js/render/quality.js';
+import { APP_VERSION } from '../js/version.js';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let failed = 0;
@@ -206,6 +207,19 @@ test('the offline list matches the files on disk', () => {
   const onDisk = [...walk('js'), ...walk('css'), ...walk('assets')].filter((f) => /\.(js|css|woff2|svg|png)$/.test(f) && !f.includes('/share') && !f.includes('/shots/'));
   for (const f of onDisk) assert.ok(listed.has(f), `add ${f} to sw.js`);
   for (const f of listed) assert.ok(f === './' || fs.existsSync(path.join(root, f)), `${f} is listed but missing`);
+});
+test('what gets published has every file the game needs', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/pages.yml'), 'utf8');
+  const copied = workflow.match(/cp -r (.+) _site\//)[1].split(' ');
+  const needed = [...fs.readFileSync(path.join(root, 'sw.js'), 'utf8').matchAll(/^ {2}'([^'/]+)[^']*',\r?$/gm)].map((m) => m[1]).filter((f) => f !== '.');
+  for (const f of ['index.html', 'sw.js', ...needed]) assert.ok(copied.includes(f), `add ${f} to .github/workflows/pages.yml`);
+});
+test('the version is the same everywhere', () => {
+  const json = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')).version;
+  assert.equal(json('package.json'), APP_VERSION);
+  assert.equal(json('package-lock.json'), APP_VERSION);
+  // sw.js reads the live version out of the file with this
+  assert.equal(fs.readFileSync(path.join(root, 'js/version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)?.[1], APP_VERSION);
 });
 test('the page preloads every script the game imports, and nothing else', () => {
   const seen = new Set(['js/main.js']);

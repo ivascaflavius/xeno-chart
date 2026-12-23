@@ -24,8 +24,9 @@ import { TWISTS } from '../../data/twists.js';
 import { pastRuns } from '../charts.js';
 import { routeMap } from '../routeMap.js';
 import {
-  installWay, install, onInstallChange,
+  installWay, install, onPwaChange, updateReady, updateLabel, updateButton, canUpdate, checkForUpdate, lookForUpdate,
 } from '../../pwa.js';
+import { APP_VERSION } from '../../version.js';
 import { icon } from '../components/icons.js';
 
 const prettyDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en', { day: 'numeric', month: 'long' });
@@ -58,14 +59,37 @@ const installSteps = () => dialog((close) => [
   el('div', { className: 'actions' }, [button('Got it', close, { kind: 'primary' })]),
 ]);
 
-/** A node that keeps up with whether the game can be installed. The browser often decides a moment after the menu is up. */
-function whileInstallable(className, render) {
+/** A node that keeps up with installing and updates. The browser often decides a moment after the menu is up. */
+function live(className, render) {
   const box = el('div', { className });
-  const draw = () => { const nodes = render(installWay(), draw); box.hidden = !nodes; box.replaceChildren(...(nodes || [])); };
+  const draw = () => { const nodes = render(draw); box.hidden = !nodes; box.replaceChildren(...(nodes || [])); };
   draw();
-  const stop = onInstallChange(() => { if (box.isConnected) draw(); else stop(); });
+  const stop = onPwaChange(() => { if (box.isConnected) draw(); else stop(); });
   return box;
 }
+const whileInstallable = (className, render) => live(className, (draw) => render(installWay(), draw));
+
+/** On the title screen for as long as something newer is out. */
+const updateOffer = () => live('update-offer', () => (updateReady() ? [updateButton(updateLabel(), { iconName: 'resume' })] : null));
+
+const versionSetting = () => {
+  const status = para('', 'dim');
+  status.setAttribute('role', 'status');
+  const check = button('Check for updates', async () => {
+    check.disabled = true;
+    status.textContent = 'Checking';
+    const found = await checkForUpdate();
+    check.disabled = false;
+    status.textContent = found === 'current' ? 'This is the newest version.' : 'Could not check. Try again when you are online.';
+  }, { iconName: 'resume' });
+  return live('version-setting', () => [
+    el('h2', { text: 'Version' }),
+    para(`You are playing ${APP_VERSION}.`),
+    ...(!updateReady() ? [check, status]
+      : canUpdate() ? [updateButton(updateLabel(), { kind: 'primary', iconName: 'resume' }), para('Takes a moment. Your expeditions stay as they are.', 'dim')]
+        : [para('A newer version is out, but this expedition is not being saved and updating would lose it. Export it first.', 'bad')]),
+  ]);
+};
 
 /** The offer in the corner of the title screen, until it is taken or waved away. Settings keeps it for good. */
 const installChip = (gs) => whileInstallable('install-chip', (way, draw) => (gs.global.installDismissed || !['prompt', 'apple'].includes(way) ? null : [
@@ -109,6 +133,7 @@ export function mainMenu(gs, stage, root) {
   const streak = gs.streak();
   const fresh = { seedInput: randomSeed(), slot: null };
   const newRun = () => launch(gs, fresh);
+  lookForUpdate();
 
   const first = shared
     ? button(`Launch ${generateGalaxyName(seedToInt(shared))}`, () => launch(gs, { seedInput: shared, twist: sharedTwist() }), { kind: 'primary big', iconName: 'rocket', note: 'shared map' })
@@ -123,6 +148,7 @@ export function mainMenu(gs, stage, root) {
       para('Every living thing in this galaxy came from one world. Go and find it.'),
     ]),
     el('div', { className: 'title-actions' }, [
+      updateOffer(),
       first,
       shared && run ? button('Continue', () => gs.loadExpedition(latest), { iconName: 'resume', note: run.galaxyName }) : null,
       shared || run ? button('New expedition', newRun, { iconName: 'rocket' }) : null,
@@ -235,6 +261,7 @@ export function settings(gs, stage, root) {
       toggle('Show frame rate', () => global.graphics.fps, (v) => { global.graphics.fps = v; }),
       para('The limit saves battery on screens that refresh faster than that. The scene also slows down by itself while you are not touching anything.', 'dim'),
     ]),
+    versionSetting(),
     para('Long animations shorten themselves if your device asks for reduced motion.', 'dim'),
     button('Erase everything', () => confirm('Erase everything?', 'Every save, achievement and daily result on this device. This cannot be undone.', 'Erase', () => {
       saveManager.resetAllData();

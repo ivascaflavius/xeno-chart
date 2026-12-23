@@ -25,6 +25,7 @@ import { routeMap, routeOf } from '../routeMap.js';
 import {
   STAR_LORE, PLANET_LORE, CHEM_LORE, STAGE_LORE, LIFE_ONE_IN,
 } from '../../data/lore.js';
+import { APP_VERSION } from '../../version.js';
 
 
 export function codexItems(track) {
@@ -452,7 +453,8 @@ export function achievements(gs, stage, root) {
 export function credits(gs, stage, root) {
   root.replaceChildren(page('Credits', () => gs.back(), [
     para('Xeno-Voyage is an original concept, designed and refined through, and built with the assistance of, Claude Code (Anthropic).'),
-    el('p', {}, ['Made by ', el('a', { href: 'https://github.com/ivascaflavius', target: '_blank', rel: 'noopener', text: 'ivascaflavius' }), '. Open source under the MIT license.']),
+    el('p', {}, ['Made by ', el('a', { href: 'https://github.com/ivascaflavius', target: '_blank', rel: 'noopener', text: 'Flavius Ivașca' }), '. Open source under the MIT license.']),
     para('Set in Forum by Denis Masharov and Albert Sans by Andreas Rasmussen, both under the SIL Open Font License.', 'dim'),
+    para(`Version ${APP_VERSION}`, 'dim'),
   ]));
 }

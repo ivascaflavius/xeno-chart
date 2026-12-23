@@ -1,8 +1,7 @@
 // Keeps the game playable offline.
 //
 // The network comes first, so a player who is online always gets the version
-// that is live, and there is no version number to bump on each release. Every
-// file fetched is kept, and used when there is no connection.
+// that is live. Every file fetched is kept, and used when there is no connection.
 //
 // FILES is what is stored on the first visit. `npm test` fails if a file is
 // added to the game and not to this list.
@@ -94,6 +93,7 @@ const FILES = [
   'js/ui/screens/ship.js',
   'js/ui/tuner.js',
   'js/ui/tutorial.js',
+  'js/version.js',
   'assets/icons/icon-32.png',
   'assets/icons/icon-180.png',
   'assets/icons/icon-192.png',
@@ -110,13 +110,15 @@ const keep = async (request, response) => {
   return response;
 };
 
-self.addEventListener('install', (e) => {
-  e.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await Promise.all(FILES.map(async (f) => { const r = await fresh(f); if (!r.ok) throw new Error(f); await cache.put(f, r); }));
-    await self.skipWaiting();
-  })());
-});
+/** Stores the whole game as it is live now, or nothing at all. */
+async function store() {
+  const files = await Promise.all(FILES.map(async (f) => { const r = await fresh(f); if (!r.ok) throw new Error(f); return [f, r]; }));
+  const cache = await caches.open(CACHE);
+  await Promise.all(files.map(([f, r]) => cache.put(f, r)));
+  offlineUntil = 0;
+}
+
+self.addEventListener('install', (e) => e.waitUntil(store().then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   await caches.delete('xeno-chart'); // what the game was called before
   await self.clients.claim();
@@ -145,16 +147,43 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method === 'GET' && url.origin === self.location.origin && url.href.startsWith(self.registration.scope)) e.respondWith(answer(e.request));
 });
 
-/** Compares what is live with what is stored. Unchanged files cost a 304 each. */
-async function changed() {
-  const cache = await caches.open(CACHE);
-  const mark = (r) => r?.headers.get('etag') || r?.headers.get('last-modified');
-  const news = await Promise.all(FILES.map(async (f) => {
-    const [now, had] = await Promise.all([fresh(f), cache.match(f)]);
-    return now.ok && mark(now) !== mark(had);
-  }));
-  return news.some(Boolean);
+const mark = (r) => r.headers.get('etag') || r.headers.get('last-modified');
+const same = (a, b) => { const [x, y] = [new Uint8Array(a), new Uint8Array(b)]; return x.length === y.length && x.every((v, i) => v === y[i]); };
+
+/**
+ * Has this file changed? GitHub Pages marks every file as new on every publish,
+ * so a new mark alone proves nothing and the contents decide.
+ */
+async function changed(cache, f) {
+  const [now, had] = await Promise.all([fresh(f), cache.match(f)]);
+  if (!now.ok) throw new Error(f);
+  if (!had) return true;
+  if (mark(now) === mark(had)) return false;
+  const copy = now.clone();
+  if (!same(await now.arrayBuffer(), await had.arrayBuffer())) return true;
+  await cache.put(f, copy); // the same file under its new mark, so the next check is cheap
+  return false;
 }
+
+/**
+ * Is something newer live than the game that asks? `running` is its version.
+ * `quick` looks at the number only; otherwise a change nobody gave a number counts too.
+ */
+async function look({ version: running, quick }) {
+  const response = await fresh('js/version.js');
+  if (!response.ok) throw new Error('version');
+  const version = (await response.text()).match(/APP_VERSION = '([^']+)'/)?.[1] || null;
+  if (version && running && version !== running) return { update: true, version };
+  if (quick) return { update: false };
+  const cache = await caches.open(CACHE);
+  const news = await Promise.all(FILES.map((f) => changed(cache, f)));
+  return { update: news.some(Boolean), version: null };
+}
+
 self.addEventListener('message', (e) => {
-  if (e.data === 'check') e.waitUntil(changed().then((yes) => { if (yes) e.source.postMessage('update-ready'); }, () => {}));
+  // A game from before 5.1 that is still open asks like this.
+  if (e.data === 'check') { e.waitUntil(look({}).then((r) => { if (r.update) e.source.postMessage('update-ready'); }, () => {})); return; }
+  const work = { check: look, store }[e.data?.type];
+  const reply = (result) => e.ports[0]?.postMessage(result);
+  if (work) e.waitUntil(work(e.data).then((r) => reply(r || true), () => reply(null)));
 });

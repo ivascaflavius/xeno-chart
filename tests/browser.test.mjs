@@ -1,12 +1,15 @@
 // Opens the real page at five screen sizes and plays a little: npm run test:browser
 // Needs `npm install` and, once, `npx playwright install chromium`.
+// To use an installed Chrome instead: BROWSER=chrome npm run test:browser
 // A picture of anything that fails is left in tests/out.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from '../tools/serve.mjs';
+import { APP_VERSION } from '../js/version.js';
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'out');
 const SIZES = {
@@ -16,11 +19,11 @@ const only = process.argv.slice(2).join(' ');
 const server = await serve(0);
 const home = `http://localhost:${server.address().port}/`;
 // GitHub's machines have no graphics card, so WebGL is drawn in software.
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ channel: process.env.BROWSER || undefined, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let failed = 0;
 
-async function open([width, height, touch], { before, url = home } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
+async function open([width, height, touch], { before, url = home, serviceWorkers = 'block' } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers });
   const page = await context.newPage();
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
@@ -254,6 +257,74 @@ await test('the weekly galaxy flies under its condition', async (use) => {
   assert.ok(s.twist);
   assert.deepEqual(page.errors, []);
   return page;
+});
+
+// Publishes new versions of a copy of the game while a player has it open.
+await test('a newer version is noticed, offered and switched to', async (use) => {
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'xeno-voyage-'));
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+  for (const f of ['index.html', 'sw.js', 'manifest.webmanifest', 'favicon.svg', 'css', 'js', 'assets']) fs.cpSync(path.join(root, f), path.join(site, f), { recursive: true });
+  const live = await serve(0, '127.0.0.1', site);
+  try {
+    const page = use(await open(SIZES.phone, { url: `http://localhost:${live.address().port}/`, serviceWorkers: 'allow' }));
+    const check = async () => { await page.getByRole('button', { name: 'Check for updates' }).tap(); };
+    const settings = () => page.evaluate(() => window.xeno.gs.show('SETTINGS'));
+    const offer = page.locator('.update-offer .btn');
+    await page.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 30000 });
+    await start(page);
+    await settings();
+    await page.getByText(`You are playing ${APP_VERSION}.`).waitFor();
+    await check();
+    await page.getByText('This is the newest version.').waitFor();
+
+    // GitHub Pages marks every file as new on every publish. That is not an update.
+    const later = new Date(Date.now() + 60000);
+    for (const f of fs.readdirSync(site, { recursive: true })) fs.utimesSync(path.join(site, f), later, later);
+    await settings();
+    await check();
+    await page.getByText('This is the newest version.').waitFor();
+
+    // A real one, found in the middle of an expedition.
+    fs.writeFileSync(path.join(site, 'js/version.js'), "export const APP_VERSION = '99.0.0';\n");
+    fs.appendFileSync(path.join(site, 'assets/icons/icon-512.png'), 'x'); // the page itself never loads this one
+    await page.evaluate(async () => { window.xeno.gs.show('FLIGHT'); await (await import('./js/pwa.js')).checkForUpdate(); });
+    // If saving fails while the bar is up, updating must not throw the expedition away.
+    await page.evaluate(() => { window.xeno.gs.unsaved = true; window.notReloaded = true; });
+    await page.locator('.new-version').getByRole('button', { name: 'Update' }).tap();
+    await settle(page);
+    assert.equal(await page.evaluate(() => window.notReloaded), true);
+    await settings();
+    await page.getByText(/updating would lose it/).waitFor();
+    await page.evaluate(() => { window.xeno.gs.unsaved = false; });
+    assert.equal(await page.locator('.new-version').count(), 0);
+    await page.evaluate(() => window.xeno.gs.show('MAIN_MENU'));
+    await settle(page);
+    assert.match(await offer.innerText(), /Update to 99\.0\.0/);
+    assert.deepEqual(await problems(page, true), []);
+    await Promise.all([page.waitForEvent('load'), offer.tap()]);
+    await page.waitForFunction(() => window.xeno && !document.getElementById('boot'), null, { timeout: 90000 });
+    assert.equal(await offer.isVisible(), false);
+    assert.ok(await page.evaluate(() => window.xeno.gs.peekSave(0)), 'the expedition is still there');
+    await settings();
+    await page.getByText('You are playing 99.0.0.').waitFor();
+    await check();
+    await page.getByText('This is the newest version.').waitFor();
+    assert.deepEqual(page.errors, []);
+
+    // And it still opens with no connection.
+    await page.context().setOffline(true);
+    await page.reload();
+    await page.waitForFunction(() => window.xeno && !document.getElementById('boot'), null, { timeout: 90000 });
+    await settings();
+    await page.getByText('You are playing 99.0.0.').waitFor();
+    await check();
+    await page.getByText(/Could not check/).waitFor();
+    return page;
+  } finally {
+    live.close();
+    live.closeAllConnections();
+    fs.rmSync(site, { recursive: true, force: true });
+  }
 });
 
 await browser.close();
